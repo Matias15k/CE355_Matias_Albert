@@ -4,33 +4,23 @@ use ieee.numeric_std.all;
 use work.pixel_pkg.all;
 
 --------------------------------------------------------------------------
--- Filter: passthrough.  The default.
+-- Filter: grayscale.
 --
--- Reads the RGB686 word coming out of the block RAM, unpacks it, and
--- hands it straight on to the display.
+-- A gray pixel has equal red, green and blue, so every channel is
+-- replaced with the pixel's brightness, the plain average of the three:
 --
--- THIS IS THE TEMPLATE.  Every filter has the same six ports and the same
--- shape; only the arithmetic in the middle differs.
+--     gray = (R + G + B) / 3
 --
---     clock, reset            async reset, sync clock
---     data_in, valid_in       RGB686 from the block ram
---     data_out, valid_out     8:8:8 to the display
+-- The sum reaches 3 x 255 = 765, which needs 10 bits, so each channel is
+-- widened to 10 bits BEFORE the add.  Adding at 8 bits would wrap every
+-- bright pixel round to a dark one.
 --
--- valid_in marks the one clock where data_in is a genuinely new pixel.
--- The system clock runs several times faster than the pixel rate, so
--- without it "the value I saw last clock" is usually the SAME pixel.
--- This filter would not care -- it has no memory -- but a filter that
--- remembers the previous pixel does, and the contract is uniform so that
--- every filter drops into the same socket.
+-- The divide by 3 is a real divider circuit (3 is not a power of two).
+-- It is a divide by a constant, so it is cheap next to a general one,
+-- but it is the most expensive thing in this file -- see the resource
+-- report.  The quotient is at most 255, so it always fits back in 8 bits.
 --
--- valid_out follows valid_in by exactly one clock, which is the output
--- register.  Every filter has this same one-clock latency, so switching
--- between them cannot shift the picture sideways.
---
--- Note the shape of it.  The ports are plain std_logic_vector, because
--- that is what a port always is.  pixel_t lives inside the process, where
--- it makes the arithmetic readable, and unpack686 / pack888 translate at
--- the boundary.
+-- Same six ports, same one clock of latency as every other filter.
 --------------------------------------------------------------------------
 entity filter_gray is
     port (
@@ -49,16 +39,11 @@ end entity filter_gray;
 architecture rtl of filter_gray is
 begin
 
-    -----------------------------------------------------------------
-    -- Clocked process
-    -- Passes the pixel straight through, unpacking and repacking it.
-    -- Handshaking is done with valid_in and valid_out signals.
-    -----------------------------------------------------------------
     clocked_process: process (reset, clock) is
-        variable p : pixel_t;
-        variable result : pixel_t;
-        variable sum : unsigned(9 downto 0);
+        variable p    : pixel_t;
+        variable sum  : unsigned(9 downto 0);
         variable gray : unsigned(9 downto 0);
+        variable q    : pixel_t;
     begin
         if ( reset = '1' ) then
             data_out  <= (others => '0');
@@ -69,17 +54,16 @@ begin
             if ( valid_in = '1' ) then
                 p := unpack686(data_in);
 
-                sum := resize(unsigned(p.r), 10) +
-                       resize(unsigned(p.g), 10) +
-                       resize(unsigned(p.b), 10);
-
+                sum  := resize(unsigned(p.r), 10)
+                      + resize(unsigned(p.g), 10)
+                      + resize(unsigned(p.b), 10);
                 gray := sum / 3;
 
-                result.r := std_logic_vector(gray(7 downto 0));
-                result.g := std_logic_vector(gray(7 downto 0));
-                result.b := std_logic_vector(gray(7 downto 0));
+                q.r := std_logic_vector(gray(7 downto 0));
+                q.g := std_logic_vector(gray(7 downto 0));
+                q.b := std_logic_vector(gray(7 downto 0));
 
-                data_out <= pack888(result);
+                data_out <= pack888(q);
             end if;
         end if;
     end process clocked_process;

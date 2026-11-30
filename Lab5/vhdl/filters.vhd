@@ -36,7 +36,7 @@ entity filters is
         IMG_W           : natural := 640;
         IMG_H           : natural := 480;
         ADDR_W          : natural := 19;
-        N_FILTERS       : natural := 1;
+        N_FILTERS       : natural := 8;
         DEBOUNCE_TICKS  : natural := 2**20
     );
     port (
@@ -79,7 +79,8 @@ architecture rtl of filters is
     --------------------------------------------------------------------
     -- Filter modules.  Same six ports on every one.
     --
-    -- TODO: add more filters here, and raise N_FILTERS above.
+    -- Index -> filter is set by the generate below; N_FILTERS above
+    -- defaults to all eight.
     --------------------------------------------------------------------
     component filter_pass is
         port (
@@ -93,39 +94,6 @@ architecture rtl of filters is
     end component;
 
     component filter_gray is
-        port (
-            clock     : in  std_logic;
-            reset     : in  std_logic;
-            data_in   : in  std_logic_vector(19 downto 0);
-            valid_in  : in  std_logic;
-            data_out  : out std_logic_vector(23 downto 0);
-            valid_out : out std_logic
-        );
-    end component;
-
-    component filter_cartonnify is
-        port (
-            clock     : in  std_logic;
-            reset     : in  std_logic;
-            data_in   : in  std_logic_vector(19 downto 0);
-            valid_in  : in  std_logic;
-            data_out  : out std_logic_vector(23 downto 0);
-            valid_out : out std_logic
-        );
-    end component;
-
-    component filter_edge is
-        port (
-            clock     : in  std_logic;
-            reset     : in  std_logic;
-            data_in   : in  std_logic_vector(19 downto 0);
-            valid_in  : in  std_logic;
-            data_out  : out std_logic_vector(23 downto 0);
-            valid_out : out std_logic
-        );
-    end component;
-
-    component filter_invert is
         port (
             clock     : in  std_logic;
             reset     : in  std_logic;
@@ -158,7 +126,50 @@ architecture rtl of filters is
         );
     end component;
 
+    component filter_invert is
+        port (
+            clock     : in  std_logic;
+            reset     : in  std_logic;
+            data_in   : in  std_logic_vector(19 downto 0);
+            valid_in  : in  std_logic;
+            data_out  : out std_logic_vector(23 downto 0);
+            valid_out : out std_logic
+        );
+    end component;
+
     component filter_threshold is
+        generic (
+            THRESHOLD : natural := 100
+        );
+        port (
+            clock     : in  std_logic;
+            reset     : in  std_logic;
+            data_in   : in  std_logic_vector(19 downto 0);
+            valid_in  : in  std_logic;
+            data_out  : out std_logic_vector(23 downto 0);
+            valid_out : out std_logic
+        );
+    end component;
+
+    component filter_cartoonify is
+        generic (
+            EDGE_LEVEL  : natural := 24;
+            POSTER_BITS : natural := 2
+        );
+        port (
+            clock     : in  std_logic;
+            reset     : in  std_logic;
+            data_in   : in  std_logic_vector(19 downto 0);
+            valid_in  : in  std_logic;
+            data_out  : out std_logic_vector(23 downto 0);
+            valid_out : out std_logic
+        );
+    end component;
+
+    component filter_edge is
+        generic (
+            EDGE_LEVEL : natural := 24
+        );
         port (
             clock     : in  std_logic;
             reset     : in  std_logic;
@@ -174,7 +185,7 @@ architecture rtl of filters is
     -- Constants
     --------------------------------------------------------------------
     constant N_PIXELS : natural := IMG_W * IMG_H;
-    
+
     --------------------------------------------------------------------
     -- Signals
     --------------------------------------------------------------------
@@ -185,48 +196,67 @@ architecture rtl of filters is
 
     signal valid_in   : std_logic;
 
+    -- Read address as a raster count, 0 to N_PIXELS - 1.
+    signal rd_cnt     : natural range 0 to N_PIXELS - 1;
+
     -- Which filter is showing.  0 is the passthrough.
     signal filter_sel : natural range 0 to N_FILTERS - 1;
     signal key_cnt    : natural range 0 to DEBOUNCE_TICKS;
 
+    -- The keys after a two-flop synchronizer.  They are asynchronous
+    -- human inputs, so nothing looks at them before they have been
+    -- through two registers on the system clock.
+    signal keys_meta  : std_logic_vector(1 downto 0);
+    signal keys_sync  : std_logic_vector(1 downto 0);
+
 begin
 
     ----------------------------------------------------------------------
-    -- TODO: Implement a clocked process to address the block RAM.  The 
-    -- address is a raster counter that counts from 0 to N_PIXELS-1, 
-    -- stepping once per ACTIVE pixel_req from the HDMI. When a frame_sync 
-    -- arrives, the counter should reset to 0. The valid_in signal should 
-    -- be set high when the data from the block RAM is valid, which is one 
-    -- clock cycle after the address is presented.
+    -- Block RAM read address.
+    --
+    -- A raster counter, 0 to N_PIXELS - 1, stepping once per pixel_req
+    -- and parked at 0 while frame_sync is high (between frames).
+    --
+    -- ALIGNMENT WITH THE RAM.  The counter drives rd_addr directly and
+    -- only moves AFTER a request, so on the clock pixel_req is high the
+    -- RAM is already being shown the address of the pixel being asked
+    -- for.  On that same edge the RAM registers the address and the
+    -- counter moves on; one clock later rd_data holds the pixel.
+    -- valid_in is pixel_req delayed by exactly that one clock, so it is
+    -- high on the one cycle rd_data is the new pixel:
+    --
+    --     clock k     pixel_req = 1     rd_addr = n
+    --     clock k+1   valid_in  = 1     rd_data = pixel n,  rd_addr = n+1
+    --
+    -- Because the counter starts at 0 after frame_sync, the first
+    -- request of a frame returns pixel 0, not pixel 1.
     ----------------------------------------------------------------------
-    address_process : process (reset, clock) is
+    read_process : process (reset, clock) is
     begin
-        if reset = '1' then
-            addr_count <= 0;
+        if ( reset = '1' ) then
+            rd_cnt   <= 0;
+            valid_in <= '0';
+        elsif rising_edge(clock) then
             valid_in <= '0';
 
-        elsif rising_edge(clock) then
-            valid_in <= pixel_req and not frame_sync;
-
-            if frame_sync = '1' then
-                addr_count <= 0;
-
-            elsif pixel_req = '1' then
-                if addr_count = N_PIXELS - 1 then
-                    addr_count <= 0;
+            if ( frame_sync = '1' ) then
+                rd_cnt <= 0;
+            elsif ( pixel_req = '1' ) then
+                valid_in <= '1';
+                if ( rd_cnt = N_PIXELS - 1 ) then
+                    rd_cnt <= 0;
                 else
-                    addr_count <= addr_count + 1;
+                    rd_cnt <= rd_cnt + 1;
                 end if;
             end if;
         end if;
-    end process address_process;
+    end process read_process;
 
-    rd_addr <= std_logic_vector(to_unsigned(addr_count, rd_addr'length));
+    rd_addr <= std_logic_vector(to_unsigned(rd_cnt, ADDR_W));
 
     ----------------------------------------------------------------------
-    -- TODO: Implement a for-generate loop to add more filters along with 
-    -- if-generate to select the correct filter based on the index. Make 
-    -- sure to raise N_FILTERS accordingly.
+    -- The filters: a for-generate over every index, with an if-generate
+    -- per index choosing which filter is built there.
     --
     -- Index 0 is the passthrough default and is always built.
     -- The rest are effects rather than diagnostics and follow behind.
@@ -237,98 +267,125 @@ begin
     --     4 invert      255 - c on every channel.
     --     5 threshold   White above the level, black below.
     --     6 cartoonify  exaggerates the edges and flattens the colours.
-    --     7 edge        shows the edges only, in white on black.
+    --     7 edge        shows the edges only, black lines on white.
     --
+    -- Lowering N_FILTERS simply stops building the ones past the end.
+    -- Raising it past 8 fills the extra slots with passthroughs, so
+    -- every entry in pixels / valids always has a driver.
     ----------------------------------------------------------------------
     gen_filters : for i in 0 to N_FILTERS - 1 generate
 
         gen_pass : if i = 0 generate
             u_filter_pass : filter_pass
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_pass;
 
         gen_gray : if i = 1 generate
             u_filter_gray : filter_gray
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_gray;
 
         gen_sepia : if i = 2 generate
             u_filter_sepia : filter_sepia
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_sepia;
 
         gen_swap : if i = 3 generate
             u_filter_swap : filter_swap
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_swap;
 
         gen_invert : if i = 4 generate
             u_filter_invert : filter_invert
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_invert;
 
         gen_threshold : if i = 5 generate
             u_filter_threshold : filter_threshold
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                generic map ( THRESHOLD => 100 )
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_threshold;
 
         gen_cartoonify : if i = 6 generate
             u_filter_cartoonify : filter_cartoonify
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                generic map ( EDGE_LEVEL  => 24,
+                              POSTER_BITS => 2 )
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_cartoonify;
 
         gen_edge : if i = 7 generate
             u_filter_edge : filter_edge
-                port map ( clock => clock,
-                           reset => reset,
-                           data_in => rd_data,
-                           valid_in => valid_in,
-                           data_out => pixels(i),
+                generic map ( EDGE_LEVEL => 24 )
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
                            valid_out => valids(i) );
         end generate gen_edge;
+
+        gen_spare : if i > 7 generate
+            u_filter_spare : filter_pass
+                port map ( clock     => clock,
+                           reset     => reset,
+                           data_in   => rd_data,
+                           valid_in  => valid_in,
+                           data_out  => pixels(i),
+                           valid_out => valids(i) );
+        end generate gen_spare;
 
     end generate gen_filters;
 
     ----------------------------------------------------------------------
-    -- TODO: Implement a clocked process to step the filter index up or 
-    -- down when the keys are pressed.  The index should wrap around when 
-    -- it reaches the end of the filter list.
-    --
+    -- Key synchronizer: two flops, reset to "released".
+    ----------------------------------------------------------------------
+    key_sync_process : process (reset, clock) is
+    begin
+        if ( reset = '1' ) then
+            keys_meta <= (others => '1');
+            keys_sync <= (others => '1');
+        elsif rising_edge(clock) then
+            keys_meta <= keys_n;
+            keys_sync <= keys_meta;
+        end if;
+    end process key_sync_process;
+
+    ----------------------------------------------------------------------
     -- Button select: step the filter index up or down.
     --
     --     keys_n(0)   up       wraps N_FILTERS - 1 -> 0
@@ -349,43 +406,41 @@ begin
     -- Both keys down does nothing, which is the honest answer to being
     -- asked to go two ways at once.
     ----------------------------------------------------------------------
-    button_process : process (reset, clock) is
+    key_process : process (reset, clock) is
     begin
-        if reset = '1' then
+        if ( reset = '1' ) then
             filter_sel <= 0;
-            key_cnt <= 0;
-
+            key_cnt    <= 0;
         elsif rising_edge(clock) then
-
-            if keys_n = "11" or keys_n = "00" then
+            if ( keys_sync = "11" ) then
+                -- Both released: re-arm.
                 key_cnt <= 0;
-
-            elsif key_cnt < DEBOUNCE_TICKS then
+            elsif ( key_cnt < DEBOUNCE_TICKS ) then
                 key_cnt <= key_cnt + 1;
 
-                if key_cnt = DEBOUNCE_TICKS - 1 then
-
-                    if keys_n = "10" then
-                        -- up
-                        if filter_sel = N_FILTERS - 1 then
+                -- The one clock the count passes DEBOUNCE_TICKS - 1.
+                if ( key_cnt = DEBOUNCE_TICKS - 1 ) then
+                    if ( keys_sync = "10" ) then
+                        -- keys_n(0) down: next.
+                        if ( filter_sel = N_FILTERS - 1 ) then
                             filter_sel <= 0;
                         else
                             filter_sel <= filter_sel + 1;
                         end if;
-
-                    elsif keys_n = "01" then
-                        -- down
-                        if filter_sel = 0 then
+                    elsif ( keys_sync = "01" ) then
+                        -- keys_n(1) down: previous.
+                        if ( filter_sel = 0 ) then
                             filter_sel <= N_FILTERS - 1;
                         else
                             filter_sel <= filter_sel - 1;
                         end if;
                     end if;
-
+                    -- "00": both down, no step.
                 end if;
             end if;
+            -- key_cnt = DEBOUNCE_TICKS: held, already fired, wait for release.
         end if;
-    end process button_process;
+    end process key_process;
 
     ----------------------------------------------------------------------
     -- Multiplexer to select one of the N_FILTERS pixels.
@@ -409,12 +464,6 @@ begin
         end if;
     end process mux_process;
 
-    ----------------------------------------------------------------------
-    -- Output LEDs: the filter number in binary.
-    --
-    -- The board's LEDs are active high, so no inversion.  Four bits
-    -- reaches filter 15, well past the seven this file can build.
-    ----------------------------------------------------------------------
     ----------------------------------------------------------------------
     -- Which filter is selected, on the way out as bits.
     ----------------------------------------------------------------------

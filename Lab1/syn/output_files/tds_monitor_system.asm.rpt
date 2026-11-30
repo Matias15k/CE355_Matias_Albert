@@ -1,5 +1,5 @@
 Assembler report for tds_monitor_system
-Mon Oct 19 20:42:03 2026
+Mon Nov 16 02:22:34 2026
 Quartus Prime Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
 
 
@@ -12,7 +12,7 @@ Quartus Prime Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
   4. Parallel Compilation
   5. Assembler Messages
   6. Assembler Generated Files
-  7. Assembler Device Options: C:/Users/matia/OneDrive/Documents/CE355/CE355-Lab1/Lab1/syn/output_files/tds_monitor_system.sof
+  7. Assembler Device Options: C:/Users/matia/OneDrive/Documents/CE355/Lab1/syn/output_files/tds_monitor_system.sof
 
 
 
@@ -39,7 +39,7 @@ on the Quartus Prime software download page.
 +---------------------------------------------------------------+
 ; Assembler Summary                                             ;
 +-----------------------+---------------------------------------+
-; Assembler Status      ; Successful - Mon Oct 19 20:42:03 2026 ;
+; Assembler Status      ; Successful - Mon Nov 16 02:22:34 2026 ;
 ; Revision Name         ; tds_monitor_system                    ;
 ; Top-level Entity Name ; tds_monitor_system                    ;
 ; Family                ; Agilex 5                              ;
@@ -157,8 +157,8 @@ on the Quartus Prime software download page.
 Info: *******************************************************************
 Info: Running Quartus Prime Assembler
     Info: Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
-    Info: Processing started: Mon Oct 19 20:41:50 2026
-    Info: System process ID: 37948
+    Info: Processing started: Mon Nov 16 02:22:22 2026
+    Info: System process ID: 23568
 Info: Command: quartus_asm --read_settings_files=on --write_settings_files=off tds_monitor_system -c tds_monitor_system
 Info (16677): Loading final database.
 Info (16734): Loading "final" snapshot for partition "root_partition".
@@ -166,28 +166,28 @@ Info (16678): Successfully loaded final database: elapsed time is 00:00:02.
 Info (20553): Using CVP Hash 0f4c11523e64f2e8664e165ff965bb629cf79ae5f13845436d4754f532e20553
 Info: Quartus Prime Assembler was successful. 0 errors, 0 warnings
     Info: Peak virtual memory: 2741 megabytes
-    Info: Processing ended: Mon Oct 19 20:42:03 2026
-    Info: Elapsed time: 00:00:13
-    Info: System process ID: 37948
+    Info: Processing ended: Mon Nov 16 02:22:34 2026
+    Info: Elapsed time: 00:00:12
+    Info: System process ID: 23568
 
 
-+-------------------------------------------------------------------------------------------------+
-; Assembler Generated Files                                                                       ;
-+-------------------------------------------------------------------------------------------------+
-; File Name                                                                                       ;
-+-------------------------------------------------------------------------------------------------+
-; C:/Users/matia/OneDrive/Documents/CE355/CE355-Lab1/Lab1/syn/output_files/tds_monitor_system.sof ;
-+-------------------------------------------------------------------------------------------------+
++--------------------------------------------------------------------------------------+
+; Assembler Generated Files                                                            ;
++--------------------------------------------------------------------------------------+
+; File Name                                                                            ;
++--------------------------------------------------------------------------------------+
+; C:/Users/matia/OneDrive/Documents/CE355/Lab1/syn/output_files/tds_monitor_system.sof ;
++--------------------------------------------------------------------------------------+
 
 
-+---------------------------------------------------------------------------------------------------------------------------+
-; Assembler Device Options: C:/Users/matia/OneDrive/Documents/CE355/CE355-Lab1/Lab1/syn/output_files/tds_monitor_system.sof ;
-+----------------+----------------------------------------------------------------------------------------------------------+
-; Option         ; Setting                                                                                                  ;
-+----------------+----------------------------------------------------------------------------------------------------------+
-; JTAG usercode  ; 0xFFFFFFFF                                                                                               ;
-; Checksum       ; 0x0612EA0A                                                                                               ;
-; Design hash    ; 838D193410D4FF98F54CB0C5C4172FD112B00B4A78148D605E1C57E769684693                                         ;
-+----------------+----------------------------------------------------------------------------------------------------------+
++----------------------------------------------------------------------------------------------------------------+
+; Assembler Device Options: C:/Users/matia/OneDrive/Documents/CE355/Lab1/syn/output_files/tds_monitor_system.sof ;
++----------------+-----------------------------------------------------------------------------------------------+
+; Option         ; Setting                                                                                       ;
++----------------+-----------------------------------------------------------------------------------------------+
+; JTAG usercode  ; 0xFFFFFFFF                                                                                    ;
+; Checksum       ; 0x0612EA0A                                                                                    ;
+; Design hash    ; 838D193410D4FF98F54CB0C5C4172FD112B00B4A78148D605E1C57E769684693                              ;
++----------------+-----------------------------------------------------------------------------------------------+
 
 

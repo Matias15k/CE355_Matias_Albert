@@ -4,33 +4,27 @@ use ieee.numeric_std.all;
 use work.pixel_pkg.all;
 
 --------------------------------------------------------------------------
--- Filter: passthrough.  The default.
+-- Filter: cartoonify.
 --
--- Reads the RGB686 word coming out of the block RAM, unpacks it, and
--- hands it straight on to the display.
+-- A cartoon is large areas of flat colour with dark outlines, so this is
+-- two filters in one:
 --
--- THIS IS THE TEMPLATE.  Every filter has the same six ports and the same
--- shape; only the arithmetic in the middle differs.
+-- 1. OUTLINES.  The same edge test as filter_edge, including remembering
+--    the previous pixel's brightness, and for the same reason only
+--    updating that memory when valid_in = '1'.  An edge is drawn
+--    PIXEL_BLACK.
 --
---     clock, reset            async reset, sync clock
---     data_in, valid_in       RGB686 from the block ram
---     data_out, valid_out     8:8:8 to the display
+-- 2. FLAT COLOUR (posterize).  Away from an edge, each channel is
+--    rounded to the nearest of L = 2**POSTER_BITS evenly spaced levels,
+--    then scaled back to 0..255:
 --
--- valid_in marks the one clock where data_in is a genuinely new pixel.
--- The system clock runs several times faster than the pixel rate, so
--- without it "the value I saw last clock" is usually the SAME pixel.
--- This filter would not care -- it has no memory -- but a filter that
--- remembers the previous pixel does, and the contract is uniform so that
--- every filter drops into the same socket.
+--        n  = (v * (L - 1) + 127) / 255     which level is closest
+--        v' = (n * 255) / (L - 1)           back to the 0..255 range
 --
--- valid_out follows valid_in by exactly one clock, which is the output
--- register.  Every filter has this same one-clock latency, so switching
--- between them cannot shift the picture sideways.
---
--- Note the shape of it.  The ports are plain std_logic_vector, because
--- that is what a port always is.  pixel_t lives inside the process, where
--- it makes the arithmetic readable, and unpack686 / pack888 translate at
--- the boundary.
+--    With the default POSTER_BITS = 2 that is four levels, 0, 85, 170
+--    and 255.  The +127 is half of 255, which turns the truncating
+--    divide into round-to-nearest.  Every divisor is a constant, so the
+--    dividers are divide-by-constant circuits.
 --------------------------------------------------------------------------
 entity filter_cartoonify is
     generic (
@@ -52,66 +46,67 @@ end entity filter_cartoonify;
 
 architecture rtl of filter_cartoonify is
 
-    signal prev_gray : integer range 0 to 255 := 0;
+    constant LEVELS : natural := 2 ** POSTER_BITS;
 
-    function posterize(v : std_logic_vector(7 downto 0))
-        return std_logic_vector is
+    -- The previous pixel's brightness.
+    signal prev_gray : unsigned(7 downto 0);
 
-        constant LEVELS : integer := 2**POSTER_BITS;
-        variable value : integer;
-        variable n : integer;
-        variable result : integer;
+    ----------------------------------------------------------------------
+    -- Round one channel to the nearest of LEVELS levels and scale it back
+    -- up to 0..255.
+    ----------------------------------------------------------------------
+    function posterize (v : byte_t) return byte_t is
+        variable vi : natural range 0 to 255;
+        variable n  : natural range 0 to LEVELS - 1;
+        variable vo : natural range 0 to 255;
     begin
-        value := to_integer(unsigned(v));
-
-        n := (value * (LEVELS - 1) + 127) / 255;
-
-        result := (n * 255) / (LEVELS - 1);
-
-        return std_logic_vector(to_unsigned(result, 8));
-    end function;
+        vi := to_integer(unsigned(v));
+        n  := (vi * (LEVELS - 1) + 127) / 255;
+        vo := (n * 255) / (LEVELS - 1);
+        return std_logic_vector(to_unsigned(vo, 8));
+    end function posterize;
 
 begin
 
-    -----------------------------------------------------------------
-    -- Clocked process
-    -- Passes the pixel straight through, unpacking and repacking it.
-    -- Handshaking is done with valid_in and valid_out signals.
-    -----------------------------------------------------------------
     clocked_process: process (reset, clock) is
-        variable p : pixel_t;
-        variable result : pixel_t;
-        variable gray : integer;
-        variable diff : integer;
+        variable p    : pixel_t;
+        variable sum  : unsigned(9 downto 0);
+        variable gray : unsigned(9 downto 0);
+        variable diff : unsigned(7 downto 0);
+        variable q    : pixel_t;
     begin
         if ( reset = '1' ) then
             data_out  <= (others => '0');
             valid_out <= '0';
-            prev_gray <= 0;
+            prev_gray <= (others => '0');
         elsif rising_edge(clock) then
             valid_out <= valid_in;
 
             if ( valid_in = '1' ) then
                 p := unpack686(data_in);
 
-                gray := (
-                    to_integer(unsigned(p.r)) +
-                    to_integer(unsigned(p.g)) +
-                    to_integer(unsigned(p.b))
-                ) / 3;
+                -- Brightness and edge test, exactly as filter_edge.
+                sum  := resize(unsigned(p.r), 10)
+                      + resize(unsigned(p.g), 10)
+                      + resize(unsigned(p.b), 10);
+                gray := sum / 3;
 
-                diff := abs(gray - prev_gray);
-
-                if diff > EDGE_LEVEL then
-                    result := PIXEL_BLACK;
+                if gray(7 downto 0) >= prev_gray then
+                    diff := gray(7 downto 0) - prev_gray;
                 else
-                    result.r := posterize(p.r);
-                    result.g := posterize(p.g);
-                    result.b := posterize(p.b);
+                    diff := prev_gray - gray(7 downto 0);
                 end if;
 
-                prev_gray <= gray;
-                data_out <= pack888(result);
+                if diff > EDGE_LEVEL then
+                    data_out <= pack888(PIXEL_BLACK);
+                else
+                    q.r := posterize(p.r);
+                    q.g := posterize(p.g);
+                    q.b := posterize(p.b);
+                    data_out <= pack888(q);
+                end if;
+
+                prev_gray <= gray(7 downto 0);
             end if;
         end if;
     end process clocked_process;

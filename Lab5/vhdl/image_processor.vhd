@@ -89,12 +89,12 @@ architecture structural of image_processor is
             ADDR_W : natural := 19
         );
         port (
-            clock     : in std_logic;
-            reset     : in std_logic;
-            cam_clk   : in std_logic;
-            cam_vs    : in std_logic;
-            cam_de    : in std_logic;
-            cam_pixel : in std_logic_vector(23 downto 0);
+            clock     : in  std_logic;
+            reset     : in  std_logic;
+            cam_clk   : in  std_logic;
+            cam_vs    : in  std_logic;
+            cam_de    : in  std_logic;
+            cam_pixel : in  std_logic_vector(23 downto 0);
             wr_addr   : out std_logic_vector(ADDR_W - 1 downto 0);
             wr_data   : out std_logic_vector(19 downto 0);
             wr_en     : out std_logic
@@ -108,32 +108,32 @@ architecture structural of image_processor is
             BRAM_DATA_WIDTH  : integer := 32
         );
         port (
-            clock   : in std_logic;
-            rd_addr : in std_logic_vector(BRAM_ADDR_WIDTH - 1 downto 0);
-            wr_addr : in std_logic_vector(BRAM_ADDR_WIDTH - 1 downto 0);
-            wr_en   : in std_logic;
-            dout    : out std_logic_vector(BRAM_DATA_WIDTH - 1 downto 0);
-            din     : in std_logic_vector(BRAM_DATA_WIDTH - 1 downto 0)
+            clock   : in  std_logic;
+            rd_addr : in  std_logic_vector((BRAM_ADDR_WIDTH - 1) downto 0);
+            wr_addr : in  std_logic_vector((BRAM_ADDR_WIDTH - 1) downto 0);
+            wr_en   : in  std_logic;
+            dout    : out std_logic_vector((BRAM_DATA_WIDTH - 1) downto 0);
+            din     : in  std_logic_vector((BRAM_DATA_WIDTH - 1) downto 0)
         );
     end component;
 
     component filters is
         generic (
-            IMG_W          : natural := 640;
-            IMG_H          : natural := 480;
-            ADDR_W         : natural := 19;
-            N_FILTERS      : natural := 8;
-            DEBOUNCE_TICKS : natural := 2**20
+            IMG_W           : natural := 640;
+            IMG_H           : natural := 480;
+            ADDR_W          : natural := 19;
+            N_FILTERS       : natural := 8;
+            DEBOUNCE_TICKS  : natural := 2**20
         );
         port (
-            clock       : in std_logic;
-            reset       : in std_logic;
-            keys_n      : in std_logic_vector(1 downto 0);
+            clock       : in  std_logic;
+            reset       : in  std_logic;
+            keys_n      : in  std_logic_vector(1 downto 0);
             filter_num  : out std_logic_vector(7 downto 0);
             rd_addr     : out std_logic_vector(ADDR_W - 1 downto 0);
-            rd_data     : in std_logic_vector(19 downto 0);
-            frame_sync  : in std_logic;
-            pixel_req   : in std_logic;
+            rd_data     : in  std_logic_vector(19 downto 0);
+            frame_sync  : in  std_logic;
+            pixel_req   : in  std_logic;
             pixel       : out std_logic_vector(23 downto 0);
             pixel_valid : out std_logic
         );
@@ -141,9 +141,9 @@ architecture structural of image_processor is
 
     component digit_display is
         port (
-            clock : in std_logic;
-            reset : in std_logic;
-            din   : in std_logic_vector(3 downto 0);
+            clock : in  std_logic;
+            reset : in  std_logic;
+            din   : in  std_logic_vector(3 downto 0);
             dout  : out std_logic_vector(6 downto 0)
         );
     end component;
@@ -151,23 +151,26 @@ architecture structural of image_processor is
     --------------------------------------------------------------------
     -- Signal Declarations
     --------------------------------------------------------------------
-    signal wr_addr : std_logic_vector(ADDR_W - 1 downto 0);
-    signal wr_data : std_logic_vector(19 downto 0);
-    signal wr_en   : std_logic;
+    -- Write side: video_store -> bram
+    signal wr_en      : std_logic;
+    signal wr_addr    : std_logic_vector(BRAM_ADDR_WIDTH - 1 downto 0);
+    signal wr_data    : std_logic_vector(BRAM_DATA_WIDTH - 1 downto 0);
 
-    signal rd_addr : std_logic_vector(ADDR_W - 1 downto 0);
-    signal rd_data : std_logic_vector(19 downto 0);
+    -- Read side: filters <-> bram
+    signal rd_addr    : std_logic_vector(BRAM_ADDR_WIDTH - 1 downto 0);
+    signal rd_data    : std_logic_vector(BRAM_DATA_WIDTH - 1 downto 0);
 
+    -- Selected filter number, two nibbles for two digits
     signal filter_num : std_logic_vector(7 downto 0);
 
 begin
 
     --------------------------------------------------------------------
-    -- TODO: Instantiate and wire together the components: 
-    -- video_store, bram, filters, and digital display components.
+    -- WRITE SIDE.  Camera stream into the frame buffer.
+    --
+    -- The label u_video_store is load-bearing: the SDC finds the clock
+    -- domain crossing registers by it (*u_video_store|*).
     --------------------------------------------------------------------
-
-    -- Camera pixels -> BRAM write signals
     u_video_store : video_store
         generic map (
             ADDR_W => ADDR_W
@@ -184,7 +187,9 @@ begin
             wr_en     => wr_en
         );
 
-    -- Frame buffer
+    --------------------------------------------------------------------
+    -- THE FRAME BUFFER.  The only thing the two sides share.
+    --------------------------------------------------------------------
     u_bram : bram
         generic map (
             BRAM_BUFFER_SIZE => BRAM_BUFFER_SIZE,
@@ -193,14 +198,16 @@ begin
         )
         port map (
             clock   => clock,
+            rd_addr => rd_addr,
             wr_addr => wr_addr,
             wr_en   => wr_en,
-            din     => wr_data,
-            rd_addr => rd_addr,
-            dout    => rd_data
+            dout    => rd_data,
+            din     => wr_data
         );
 
-    -- Read BRAM and apply image filters
+    --------------------------------------------------------------------
+    -- READ SIDE.  Frame buffer through the filter bank to the display.
+    --------------------------------------------------------------------
     u_filters : filters
         generic map (
             IMG_W          => IMG_W,
@@ -222,7 +229,10 @@ begin
             pixel_valid => pixel_valid
         );
 
-    -- Lower hexadecimal digit
+    --------------------------------------------------------------------
+    -- Filter number on the seven-segment digits: HEX0 the low nibble,
+    -- HEX1 the high nibble.
+    --------------------------------------------------------------------
     u_hex0 : digit_display
         port map (
             clock => clock,
@@ -231,7 +241,6 @@ begin
             dout  => hex0
         );
 
-    -- Upper hexadecimal digit
     u_hex1 : digit_display
         port map (
             clock => clock,

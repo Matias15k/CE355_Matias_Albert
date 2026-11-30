@@ -24,7 +24,7 @@
 set_global_assignment -name TOP_LEVEL_ENTITY robotic_hand
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION 26.1.1
 set_global_assignment -name PROJECT_CREATION_TIME_DATE "20:21:34  SEPTEMBER 10, 2026"
-set_global_assignment -name LAST_QUARTUS_VERSION "25.1.1 Pro Edition"
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1.1 SP1.31 Pro Edition"
 set_global_assignment -name VHDL_INPUT_VERSION VHDL_2008
 set_global_assignment -name VHDL_FILE ../vhdl/robotic_hand.vhd
 set_global_assignment -name VHDL_FILE ../vhdl/pwm_servo.vhd

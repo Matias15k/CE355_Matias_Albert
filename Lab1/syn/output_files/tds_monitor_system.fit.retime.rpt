@@ -1,5 +1,5 @@
 Fitter Retime Stage Report for tds_monitor_system
-Mon Oct 19 20:41:34 2026
+Mon Nov 16 02:22:05 2026
 Quartus Prime Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
 
 
@@ -74,8 +74,8 @@ Info (20030): Parallel compilation is enabled and will use 14 of the 14 processo
 Info: *******************************************************************
 Info: Running Quartus Prime Fitter
     Info: Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
-    Info: Processing started: Mon Oct 19 20:40:13 2026
-    Info: System process ID: 12420
+    Info: Processing started: Mon Nov 16 02:20:46 2026
+    Info: System process ID: 70320
 Info: Command: quartus_fit --read_settings_files=on --write_settings_files=off tds_monitor_system -c tds_monitor_system
 Info: qfit2_default_script.tcl version: #1
 Info: Project  = tds_monitor_system

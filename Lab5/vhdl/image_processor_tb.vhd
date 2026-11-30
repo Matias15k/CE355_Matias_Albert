@@ -291,7 +291,7 @@ architecture behavioral of image_processor_tb is
 begin
 
     ---------------------------------------------------------------------
-    -- TODO: Instantiate the image_processor
+    -- Device under test
     ---------------------------------------------------------------------
     dut : image_processor
         generic map (
@@ -318,42 +318,49 @@ begin
         );
 
     ---------------------------------------------------------------------
-    -- TODO: Implement the clock processes for the system and camera clocks
-    -- using the SYS_PERIOD and CAM_PERIOD.
+    -- Clocks.
+    --
+    -- The system clock starts at time 0.  The camera clock starts after
+    -- an arbitrary 7 ns offset: on the board the two are unrelated, so
+    -- this keeps cam_clk's edges off the system clock's edges and tests
+    -- that video_store recovers it at a phase it was not designed around.
     ---------------------------------------------------------------------
-    system_clock_process : process is
+    sys_clock_process : process is
     begin
         clock <= '0';
         wait for SYS_PERIOD / 2;
         clock <= '1';
         wait for SYS_PERIOD / 2;
-    end process system_clock_process;
+    end process sys_clock_process;
 
-    camera_clock_process : process is
+    cam_clock_process : process is
     begin
-        wait for 3 ns;
-
+        wait for 7 ns;                      -- arbitrary phase offset
         loop
             cam_clk <= '0';
             wait for CAM_PERIOD / 2;
             cam_clk <= '1';
             wait for CAM_PERIOD / 2;
         end loop;
-    end process camera_clock_process;
-
+    end process cam_clock_process;
 
     ---------------------------------------------------------------------
-    -- TODO: Implement the reset process.  The board reset is active low; 
-    -- but everything internal is active high.  The reset should be held 
-    -- for a few cycles.
+    -- Reset.  The board reset is active low, but everything internal is
+    -- active high, so the DUT sees '1' here.  Held for a few system
+    -- clocks and released just after a falling edge, away from the
+    -- rising edge the design samples on.
     ---------------------------------------------------------------------
     reset_process : process is
     begin
         reset <= '1';
-        wait for 5 * SYS_PERIOD;
+        for i in 1 to 5 loop
+            wait until rising_edge(clock);
+        end loop;
+        wait until falling_edge(clock);
         reset <= '0';
         wait;
     end process reset_process;
+
 
     ---------------------------------------------------------------------
     -- TODO: Implement the input process to read the BMP and stream it into
@@ -375,16 +382,22 @@ begin
     input_process : process is
         variable image_frame : frame_t;
     begin
-        -- TODO: Implement the input process as described in the comments above.
-         -- Wait for reset
-        wait until reset = '0';
-        wait until rising_edge(clock);
+        -- Step 1: wait for the reset to finish.
+        if reset /= '0' then
+            wait until reset = '0';
+        end if;
 
-        -- Read image
+        -- Step 2: read the input image once; it is streamed once per filter.
         read_bmp(IMAGE_FILE, image_frame);
 
-        -- Test every filter
+        -- Step 3: one pass per filter.
         for N in 0 to N_FILTERS - 1 loop
+
+            -- 3a: stream the frame in, one pixel per camera clock, as the
+            -- D8M would: cam_vs rises to start the frame, cam_de frames
+            -- the pixels, and both fall at the end.
+            report "Streaming frame for filter " & integer'image(N)
+                severity note;
 
             wait until rising_edge(cam_clk);
             cam_vs <= '1';
@@ -398,32 +411,32 @@ begin
 
             cam_de <= '0';
             cam_vs <= '0';
-
             wait until rising_edge(cam_clk);
 
-            wait for 5 * SYS_PERIOD;
-
+            -- 3b / 3c: hand the frame to the output side and wait for it
+            -- to be captured and written, completing the four-phase
+            -- handshake before going on.
             frame_ready <= '1';
-
             wait until frame_done = '1';
             frame_ready <= '0';
-
             wait until frame_done = '0';
 
-            if N < N_FILTERS - 1 then
-                keys_n <= "10";
-
-                wait for (DEBOUNCE_TICKS + 5) * SYS_PERIOD;
-
-                keys_n <= "11";
-
-                wait for 5 * SYS_PERIOD;
-            end if;
+            -- 3d: next filter.  Press key 0 (active low) for longer than
+            -- the debounce count -- plus the two clocks of synchronizer
+            -- in front of it -- then release it.
+            keys_n <= "10";
+            for i in 1 to DEBOUNCE_TICKS + 8 loop
+                wait until rising_edge(clock);
+            end loop;
+            keys_n <= "11";
+            for i in 1 to 8 loop
+                wait until rising_edge(clock);
+            end loop;
 
         end loop;
 
+        -- Step 4: every filter's image has been written.
         wait;
-
     end process input_process;
 
     ---------------------------------------------------------------------

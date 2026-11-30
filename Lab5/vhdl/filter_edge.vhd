@@ -4,33 +4,29 @@ use ieee.numeric_std.all;
 use work.pixel_pkg.all;
 
 --------------------------------------------------------------------------
--- Filter: passthrough.  The default.
+-- Filter: edge detection.
 --
--- Reads the RGB686 word coming out of the block RAM, unpacks it, and
--- hands it straight on to the display.
+-- The first filter that REMEMBERS something: the previous pixel's
+-- brightness.  Along a row the brightness barely changes on a flat
+-- surface and jumps at an edge, so
 --
--- THIS IS THE TEMPLATE.  Every filter has the same six ports and the same
--- shape; only the arithmetic in the middle differs.
+--     change = | gray(this pixel) - gray(previous pixel) |
 --
---     clock, reset            async reset, sync clock
---     data_in, valid_in       RGB686 from the block ram
---     data_out, valid_out     8:8:8 to the display
+-- and a change above EDGE_LEVEL is an edge, drawn PIXEL_BLACK.  Anything
+-- else is PIXEL_WHITE, so the result reads like a pen sketch.  Comparing
+-- only along the row finds vertical edges, not horizontal ones.
 --
--- valid_in marks the one clock where data_in is a genuinely new pixel.
--- The system clock runs several times faster than the pixel rate, so
--- without it "the value I saw last clock" is usually the SAME pixel.
--- This filter would not care -- it has no memory -- but a filter that
--- remembers the previous pixel does, and the contract is uniform so that
--- every filter drops into the same socket.
+-- WHY THE MEMORY ONLY UPDATES ON valid_in.  The system clock runs four
+-- times faster than the pixel rate, so for three clocks out of four
+-- data_in is still the SAME pixel.  If prev_gray loaded on every clock it
+-- would hold this pixel's own brightness by the time the next one
+-- arrived, the difference would always be zero, and no edge would ever
+-- be found.  Loading it only when valid_in = '1' makes "previous" mean
+-- the previous pixel, not the previous clock.
 --
--- valid_out follows valid_in by exactly one clock, which is the output
--- register.  Every filter has this same one-clock latency, so switching
--- between them cannot shift the picture sideways.
---
--- Note the shape of it.  The ports are plain std_logic_vector, because
--- that is what a port always is.  pixel_t lives inside the process, where
--- it makes the arithmetic readable, and unpack686 / pack888 translate at
--- the boundary.
+-- The first pixel of a row is compared with the last pixel of the row
+-- above, because that is the pixel that came before it.  At most that
+-- marks one pixel at the left border.
 --------------------------------------------------------------------------
 entity filter_edge is
     generic (
@@ -50,45 +46,48 @@ end entity filter_edge;
 
 
 architecture rtl of filter_edge is
+
+    -- The previous pixel's brightness.
+    signal prev_gray : unsigned(7 downto 0);
+
 begin
 
-    -----------------------------------------------------------------
-    -- Clocked process
-    -- Passes the pixel straight through, unpacking and repacking it.
-    -- Handshaking is done with valid_in and valid_out signals.
-    -----------------------------------------------------------------
     clocked_process: process (reset, clock) is
-        variable p : pixel_t;
-        variable result : pixel_t;
-        variable gray : integer;
-        variable diff : integer;
+        variable p    : pixel_t;
+        variable sum  : unsigned(9 downto 0);
+        variable gray : unsigned(9 downto 0);
+        variable diff : unsigned(7 downto 0);
     begin
         if ( reset = '1' ) then
             data_out  <= (others => '0');
             valid_out <= '0';
-            prev_gray <= 0;
+            prev_gray <= (others => '0');
         elsif rising_edge(clock) then
             valid_out <= valid_in;
 
             if ( valid_in = '1' ) then
                 p := unpack686(data_in);
 
-                gray := (
-                    to_integer(unsigned(p.r)) +
-                    to_integer(unsigned(p.g)) +
-                    to_integer(unsigned(p.b))
-                ) / 3;
+                sum  := resize(unsigned(p.r), 10)
+                      + resize(unsigned(p.g), 10)
+                      + resize(unsigned(p.b), 10);
+                gray := sum / 3;
 
-                diff := abs(gray - prev_gray);
-
-                if diff > EDGE_LEVEL then
-                    result := PIXEL_BLACK;
+                -- Absolute difference, subtracting the smaller from the
+                -- larger so it never goes negative.
+                if gray(7 downto 0) >= prev_gray then
+                    diff := gray(7 downto 0) - prev_gray;
                 else
-                    result := PIXEL_WHITE;
+                    diff := prev_gray - gray(7 downto 0);
                 end if;
 
-                prev_gray <= gray;
-                data_out <= pack888(result);
+                if diff > EDGE_LEVEL then
+                    data_out <= pack888(PIXEL_BLACK);
+                else
+                    data_out <= pack888(PIXEL_WHITE);
+                end if;
+
+                prev_gray <= gray(7 downto 0);
             end if;
         end if;
     end process clocked_process;

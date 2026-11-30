@@ -39,32 +39,46 @@ architecture behavior of bram is
     ------------------------------------------------------------------------
     -- Type and signal declarations
     ------------------------------------------------------------------------
-    type ram_t is array (0 to BRAM_BUFFER_SIZE - 1) of
-        std_logic_vector(BRAM_DATA_WIDTH - 1 downto 0);
+    type ram_t is array (0 to BRAM_BUFFER_SIZE - 1)
+        of std_logic_vector((BRAM_DATA_WIDTH - 1) downto 0);
 
     signal ram : ram_t;
 
-    signal rd_addr_reg :
-        std_logic_vector(BRAM_ADDR_WIDTH - 1 downto 0);
+    -- The registered read address.  This register IS the one clock of
+    -- read latency, and it is what lets Quartus map the array onto M20K
+    -- blocks: an M20K has its address register built in, so a memory
+    -- read through a registered address fits it exactly.
+    signal rd_addr_reg : std_logic_vector((BRAM_ADDR_WIDTH - 1) downto 0)
+        := (others => '0');
 
 begin
 
     ------------------------------------------------------------------------
-    -- TODO: Implement the clocked read and write process
+    -- Clocked read and write process.
+    --
+    -- NO RESET.  A reset on the array (or on the read path) cannot be
+    -- built from M20K blocks, so Quartus would fall back to building
+    -- 6 Mbit of memory out of logic, which does not fit.
+    --
+    -- Writes outside the buffer are dropped rather than wrapped: the
+    -- address bus reaches 2**19 but the array stops at 307_199, and a
+    -- camera that sent a few extra pixels must not land in some other
+    -- row of the picture.
     ------------------------------------------------------------------------
-	process (clock)
+    ram_process : process (clock) is
     begin
         if rising_edge(clock) then
-            if wr_en = '1' then
+            if (wr_en = '1') and
+               (to_integer(unsigned(wr_addr)) < BRAM_BUFFER_SIZE) then
                 ram(to_integer(unsigned(wr_addr))) <= din;
             end if;
 
             rd_addr_reg <= rd_addr;
-
         end if;
-    end process;
+    end process ram_process;
 
+    -- The lookup itself is combinational on the registered address, so
+    -- dout holds the word for the address presented one clock earlier.
     dout <= ram(to_integer(unsigned(rd_addr_reg)));
-
 
 end architecture behavior;

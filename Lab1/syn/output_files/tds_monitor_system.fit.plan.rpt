@@ -1,5 +1,5 @@
 Fitter Plan Stage Report for tds_monitor_system
-Mon Oct 19 20:40:58 2026
+Mon Nov 16 02:21:31 2026
 Quartus Prime Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
 
 
@@ -70,7 +70,7 @@ on the Quartus Prime software download page.
 +--------------+
 ; Pin-Out File ;
 +--------------+
-The pin-out file can be found in C:/Users/matia/OneDrive/Documents/CE355/CE355-Lab1/Lab1/syn/output_files/tds_monitor_system.pin.
+The pin-out file can be found in C:/Users/matia/OneDrive/Documents/CE355/Lab1/syn/output_files/tds_monitor_system.pin.
 
 
 +-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+

@@ -2,3 +2,28 @@
 # Files already committed there stay tracked, so edits to them still show up.
 Lab*/sim/*
 Lab*/syn/*
+
+# Terrain generator: keep sources, ignore tool output.
+Terrain_generator/sim/work/
+Terrain_generator/sim/transcript
+Terrain_generator/sim/*.wlf
+Terrain_generator/sim/sim_log.txt
+Terrain_generator/sim/golden/
+Terrain_generator/syn/qdb/
+Terrain_generator/syn/dni/
+Terrain_generator/syn/output_files/
+Terrain_generator/syn/tmp-clearbox/
+Terrain_generator/syn/*.qws
+Terrain_generator/syn/*.qdf
+Terrain_generator/syn/serv_req_info.txt
+Terrain_generator/syn/compile_log.txt
+Terrain_generator/model/*.bmp
+Terrain_generator/model/__pycache__/
+
+# Lab6 full-size panoramas: over GitHub's 100 MB file limit.  Kept locally only.
+# (The *_mini.mif files used by simulation are small and stay tracked.)
+Lab6/memory/vr360_image_0.mif
+Lab6/memory/vr360_image_1.mif
+Lab6/memory/vr360_image_2.mif
+Lab6/images/vr360_image_1.jpg
+Lab6/images/vr360_image_2.jpg

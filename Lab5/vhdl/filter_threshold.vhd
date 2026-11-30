@@ -4,33 +4,14 @@ use ieee.numeric_std.all;
 use work.pixel_pkg.all;
 
 --------------------------------------------------------------------------
--- Filter: passthrough.  The default.
+-- Filter: threshold.
 --
--- Reads the RGB686 word coming out of the block RAM, unpacks it, and
--- hands it straight on to the display.
+-- Pure black and white.  The brightness is computed exactly as in the
+-- grayscale filter, (R + G + B) / 3 with a 10-bit sum, and the pixel is
+-- PIXEL_WHITE if that is above THRESHOLD and PIXEL_BLACK otherwise.
 --
--- THIS IS THE TEMPLATE.  Every filter has the same six ports and the same
--- shape; only the arithmetic in the middle differs.
---
---     clock, reset            async reset, sync clock
---     data_in, valid_in       RGB686 from the block ram
---     data_out, valid_out     8:8:8 to the display
---
--- valid_in marks the one clock where data_in is a genuinely new pixel.
--- The system clock runs several times faster than the pixel rate, so
--- without it "the value I saw last clock" is usually the SAME pixel.
--- This filter would not care -- it has no memory -- but a filter that
--- remembers the previous pixel does, and the contract is uniform so that
--- every filter drops into the same socket.
---
--- valid_out follows valid_in by exactly one clock, which is the output
--- register.  Every filter has this same one-clock latency, so switching
--- between them cannot shift the picture sideways.
---
--- Note the shape of it.  The ports are plain std_logic_vector, because
--- that is what a port always is.  pixel_t lives inside the process, where
--- it makes the arithmetic readable, and unpack686 / pack888 translate at
--- the boundary.
+-- THRESHOLD is a generic so the level can be changed from the instance
+-- without editing this file.
 --------------------------------------------------------------------------
 entity filter_threshold is
     generic (
@@ -52,15 +33,10 @@ end entity filter_threshold;
 architecture rtl of filter_threshold is
 begin
 
-    -----------------------------------------------------------------
-    -- Clocked process
-    -- Passes the pixel straight through, unpacking and repacking it.
-    -- Handshaking is done with valid_in and valid_out signals.
-    -----------------------------------------------------------------
     clocked_process: process (reset, clock) is
-        variable p : pixel_t;
-        variable result : pixel_t;
-        variable gray : integer;
+        variable p    : pixel_t;
+        variable sum  : unsigned(9 downto 0);
+        variable gray : unsigned(9 downto 0);
     begin
         if ( reset = '1' ) then
             data_out  <= (others => '0');
@@ -71,19 +47,16 @@ begin
             if ( valid_in = '1' ) then
                 p := unpack686(data_in);
 
-                gray := (
-                    to_integer(unsigned(p.r)) +
-                    to_integer(unsigned(p.g)) +
-                    to_integer(unsigned(p.b))
-                ) / 3;
+                sum  := resize(unsigned(p.r), 10)
+                      + resize(unsigned(p.g), 10)
+                      + resize(unsigned(p.b), 10);
+                gray := sum / 3;
 
                 if gray > THRESHOLD then
-                    result := PIXEL_WHITE;
+                    data_out <= pack888(PIXEL_WHITE);
                 else
-                    result := PIXEL_BLACK;
+                    data_out <= pack888(PIXEL_BLACK);
                 end if;
-
-                data_out <= pack888(result);
             end if;
         end if;
     end process clocked_process;

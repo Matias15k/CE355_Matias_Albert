@@ -1,5 +1,5 @@
 Timing Analyzer report for tds_monitor_system
-Mon Oct 19 20:41:49 2026
+Mon Nov 16 02:22:20 2026
 Quartus Prime Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
 
 
@@ -215,9 +215,9 @@ on the Quartus Prime software download page.
 +------------------------+----------+--------+---------+----------+--------+--------------------------+-----------------+------------+
 ; SDC File Path          ; Instance ; Entity ; Library ; Promoted ; Status ; Read at                  ; Processing Time ; SDC on RTL ;
 +------------------------+----------+--------+---------+----------+--------+--------------------------+-----------------+------------+
-; tds_monitor_system.sdc ;          ;        ;         ; No       ; OK     ; Mon Oct 19 20:41:47 2026 ; 00:00:00        ; No         ;
+; tds_monitor_system.sdc ;          ;        ;         ; No       ; OK     ; Mon Nov 16 02:22:19 2026 ; 00:00:00        ; No         ;
 +------------------------+----------+--------+---------+----------+--------+--------------------------+-----------------+------------+
-Note: All paths for non-entity SDC files are reported relative to the project directory (C:/Users/matia/OneDrive/Documents/CE355/CE355-Lab1/Lab1/syn/).
+Note: All paths for non-entity SDC files are reported relative to the project directory (C:/Users/matia/OneDrive/Documents/CE355/Lab1/syn/).
 
 
 +---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
@@ -2228,8 +2228,8 @@ Info (20030): Parallel compilation is enabled and will use 14 of the 14 processo
 Info: *******************************************************************
 Info: Running Quartus Prime Timing Analyzer
     Info: Version 25.1.1 Build 125 07/31/2025 SC Pro Edition
-    Info: Processing started: Mon Oct 19 20:41:44 2026
-    Info: System process ID: 32720
+    Info: Processing started: Mon Nov 16 02:22:16 2026
+    Info: System process ID: 50564
 Info: Command: quartus_sta tds_monitor_system -c tds_monitor_system --mode=finalize
 Info: qsta_default_script.tcl version: #1
 Info (16677): Loading final database.
@@ -2265,15 +2265,15 @@ Info (332102): Design is not fully constrained for hold requirements
 Info (21615): Running Design Assistant Rules for snapshot 'final'
 Info: No waiver waived any violations
 Info (22360): Design Assistant Results: 82 of 85 enabled rules passed, and 10 rules was disabled, in snapshot 'final'
-Warning (21620): Design Assistant Results: 3 of 34 High severity rules issued violations in snapshot 'final'. Please refer to DRC report 'C:/Users/matia/OneDrive/Documents/CE355/CE355-Lab1/Lab1/syn/output_files/tds_monitor_system.tq.drc.signoff.rpt' for more information
+Warning (21620): Design Assistant Results: 3 of 34 High severity rules issued violations in snapshot 'final'. Please refer to DRC report 'C:/Users/matia/OneDrive/Documents/CE355/Lab1/syn/output_files/tds_monitor_system.tq.drc.signoff.rpt' for more information
 Info (21621): Design Assistant Results: 0 of 36 Medium severity rules issued violations in snapshot 'final'
 Info (21622): Design Assistant Results: 0 of 15 Low severity rules issued violations in snapshot 'final'
 Info (24095): Timing requirements were met
 Info: Quartus Prime Timing Analyzer was successful. 0 errors, 2 warnings
     Info: Peak virtual memory: 898 megabytes
-    Info: Processing ended: Mon Oct 19 20:41:49 2026
+    Info: Processing ended: Mon Nov 16 02:22:21 2026
     Info: Elapsed time: 00:00:05
-    Info: System process ID: 32720
+    Info: System process ID: 50564
 
 
 +------------------------------------------------------------------+
