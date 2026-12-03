@@ -10,8 +10,14 @@ Same inputs and outputs as the DE25-Standard design:
     sw[9:0]    base seed                                  (what hdmi_tx_d carries:
     KEY0       generate new terrain,                       R = 23:16, G = 15:8, B = 7:0)
                active low
-                                            hex2..hex0    seed, 3 hex digits,
-                                                          7-seg active low "gfedcba"
+    (clock)    a free-running 24-bit        hex5..hex0    the 24-bit mixed seed,
+               counter, captured at                       6 hex digits, 7-seg
+               the moment KEY0 is pressed                 active low "gfedcba"
+
+SEED = seed_mix(SW, counter at the press).  Every press gives a new terrain,
+even with the same switches.  After reset the counter is taken as 0, so the
+power-up map depends on the switches alone.  The number on HEX5..HEX0 is the
+whole seed: `--seed 0xD94901` redraws exactly the map the board is showing.
 
 Pure standard library -- no numpy, no PIL -- so it runs on any Python 3.8+.
 
@@ -35,10 +41,11 @@ ARCHITECTURE -- one function / class below per block in the diagram
               |   +-------------+     +-------------+     +------------------+          |
               +-------------------------------------------------------------------------+
 
-  input_controller   InputController  sync KEY0, falling-edge detect, load SW into
-                                      the seed only if it differs from the current one
-  PRNG               Xorshift32       32-bit xorshift (13, 17, 5), seeded from SW,
-                                      warmed up WARMUP steps before use
+  input_controller   InputController  sync KEY0, falling-edge detect, capture SW and
+                                      the free-running counter; seed = seed_mix(...)
+                                      (xor, rotate, negate, xorshift -- all bijective)
+  PRNG               Xorshift32       32-bit xorshift (13, 17, 5), loaded with the
+                                      24-bit seed, warmed up WARMUP steps before use
   Grid Init FSM      grid_init_fsm    fills RAM1, RAM2, RAM3 in that order, row
                                       major, one PRNG step per byte (top 8 bits)
   RAM1/2/3           lists            9x9 (81 B), 17x17 (289 B), 33x33 (1,089 B)
@@ -72,20 +79,25 @@ ARITHMETIC
 USAGE
 ------------------------------------------------------------------------------
     python terrain_model.py --sw 0x2A5
-        one frame after reset with SW = 0x2A5 -> terrain_0.bmp
+        power-up map for SW = 0x2A5 (counter 0) -> terrain_0.bmp
 
-    python terrain_model.py --sw 5 --press 5 300 300 17
-        reset with SW = 5, then press KEY0 with SW at 5, 300, 300, 17.
-        Only presses that change the seed regenerate the terrain:
-        terrain_0.bmp (seed 5), terrain_1.bmp (300), terrain_2.bmp (17).
+    python terrain_model.py --seed 0xD94901
+        redraw the map whose seed the board shows on HEX5..HEX0
 
-    python terrain_model.py --sw 0x155 --dump-dir vectors
+    python terrain_model.py --sw 5 --press 5 5 300:123456
+        reset with SW = 5, then press KEY0 three times: SW 5, SW 5 again,
+        SW 300 with the counter at 123456.  A press without ":COUNTER" uses
+        a random counter value, like a human would.  Every press makes a
+        new map: terrain_0.bmp .. terrain_3.bmp.
+
+    python terrain_model.py --sw 0x2A5 --dump-dir vectors
         also write ram1/ram2/ram3/heightmap/pixels .hex (one value per line,
         row major) and heightmap.bmp (64 x 64 greyscale) for the last terrain.
 """
 
 import argparse
 import os
+import random
 import struct
 import sys
 
@@ -94,7 +106,9 @@ import sys
 # =============================================================================
 IMG_W = 640                 # same as every other lab: 640 x 480 @ 60 Hz
 IMG_H = 480
-SEED_BITS = 10              # SW[9:0]
+SW_BITS = 10                # SW[9:0]
+SEED_BITS = 24              # mixed seed: exactly HEX5..HEX0
+SEED_MASK = (1 << SEED_BITS) - 1
 
 HM_SIZE = 64                # Heightmap BRAM is HM_SIZE x HM_SIZE x 8 bit
 HM_BITS = 6                 # log2(HM_SIZE)
@@ -142,25 +156,41 @@ def clamp8(v):
 # =============================================================================
 # BLOCK: Input Controller
 # =============================================================================
+def rotl24(x, k):
+    return ((x << k) | (x >> (SEED_BITS - k))) & SEED_MASK
+
+
+def seed_mix(sw, counter):
+    """Switches + captured counter -> 24-bit seed.  Same as terrain_pkg.
+    Every step is a bijection, so for fixed switches each counter value
+    gives its own seed."""
+    s = ((sw << (SEED_BITS - SW_BITS)) | sw) & SEED_MASK  # SW in 23:14 and 9:0
+    x = (counter & SEED_MASK) ^ s
+    x = rotl24(x, 7)                                      # rotate
+    x = (-x) & SEED_MASK                                  # negate
+    x ^= x >> 11                                          # xorshift
+    return x
+
+
 class InputController:
-    """Two-flop synchronizer and falling-edge detect on KEY0, sampled once
-    per frame (which also debounces it).  Emits 'generate' only when the
-    switches hold a seed different from the one on screen."""
+    """Falling-edge detect on KEY0.  Every press captures the switches and
+    the free-running counter and generates a new terrain.  Reset generates
+    from the switches with the counter taken as 0."""
 
     def __init__(self):
         self.seed = 0
         self.key_prev = 1
 
-    def step(self, sw, key0_n, reset_n=1):
-        sw &= (1 << SEED_BITS) - 1
+    def step(self, sw, key0_n, reset_n=1, counter=0):
+        sw &= (1 << SW_BITS) - 1
         if not reset_n:
-            self.seed = sw
+            self.seed = seed_mix(sw, 0)
             self.key_prev = 1
             return True                        # reset always generates
         pressed = self.key_prev == 1 and key0_n == 0
         self.key_prev = key0_n
-        if pressed and sw != self.seed:
-            self.seed = sw
+        if pressed:
+            self.seed = seed_mix(sw, counter)
             return True
         return False
 
@@ -304,16 +334,22 @@ class TerrainSystem:
     def seed(self):
         return self.input_ctrl.seed
 
-    def step(self, sw, key0_n=1, reset_n=1):
-        """Advance one frame.  Returns (pixels, hex2, hex1, hex0, generated)."""
-        generated = self.input_ctrl.step(sw, key0_n, reset_n)
+    def step(self, sw, key0_n=1, reset_n=1, counter=0):
+        """Advance one frame.  Returns (pixels, hex_codes, generated), with
+        hex_codes = [hex5, ..., hex0]."""
+        generated = self.input_ctrl.step(sw, key0_n, reset_n, counter)
         if generated:
-            self.rams = grid_init_fsm(self.seed)
-            self.heightmap = generate_heightmap(self.rams)
-            self.frame = render_frame(self.heightmap)
+            self.render(self.seed)
+        return self.frame, self.hex_codes(), generated
+
+    def render(self, seed):
+        self.rams = grid_init_fsm(seed)
+        self.heightmap = generate_heightmap(self.rams)
+        self.frame = render_frame(self.heightmap)
+
+    def hex_codes(self):
         s = self.seed
-        return (self.frame, SEVEN_SEG[(s >> 8) & 0xF], SEVEN_SEG[(s >> 4) & 0xF],
-                SEVEN_SEG[s & 0xF], generated)
+        return [SEVEN_SEG[(s >> (4 * d)) & 0xF] for d in range(5, -1, -1)]
 
 
 # =============================================================================
@@ -357,10 +393,34 @@ def dump_vectors(directory, system):
 # =============================================================================
 def parse_sw(s):
     v = int(s, 0)
-    if not 0 <= v < (1 << SEED_BITS):
+    if not 0 <= v < (1 << SW_BITS):
+        hint = ""
+        if 0 <= v <= SEED_MASK:
+            hint = ("; if %s is the number on HEX5..HEX0, that is the seed: "
+                    "use --seed %s" % (s, s))
         raise argparse.ArgumentTypeError(
-            "switch value %s out of range 0..%d" % (s, (1 << SEED_BITS) - 1))
+            "switch value %s out of range 0..%d%s" % (s, (1 << SW_BITS) - 1, hint))
     return v
+
+
+def parse_seed(s):
+    v = int(s, 0)
+    if not 0 <= v <= SEED_MASK:
+        raise argparse.ArgumentTypeError(
+            "seed %s out of range 0..0x%06X" % (s, SEED_MASK))
+    return v
+
+
+def parse_press(s):
+    """'SW' or 'SW:COUNTER'.  Without a counter, pick one at random --
+    that is what a human pressing the key effectively does."""
+    sw_text, _, ctr_text = s.partition(":")
+    sw = parse_sw(sw_text)
+    if ctr_text:
+        ctr = int(ctr_text, 0) & SEED_MASK
+    else:
+        ctr = random.randrange(1 << SEED_BITS)
+    return sw, ctr
 
 
 def main(argv=None):
@@ -368,36 +428,49 @@ def main(argv=None):
         description="Bit-accurate model of the FPGA terrain generator.")
     ap.add_argument("--sw", type=parse_sw, default=0,
                     help="switch value at reset (0..1023, hex ok: 0x2A5)")
-    ap.add_argument("--press", type=parse_sw, nargs="*", default=[], metavar="SW",
-                    help="press KEY0 once per value, with SW set to it")
+    ap.add_argument("--press", type=parse_press, nargs="*", default=[],
+                    metavar="SW[:COUNTER]",
+                    help="press KEY0 once per value, with SW set to it and the "
+                         "free-running counter at COUNTER (random if omitted)")
+    ap.add_argument("--seed", type=parse_seed,
+                    help="draw this 24-bit seed directly, as read off HEX5..HEX0 "
+                         "(ignores --sw and --press)")
     ap.add_argument("--prefix", default="terrain",
                     help="output BMP prefix (default: terrain -> terrain_N.bmp)")
     ap.add_argument("--dump-dir", metavar="DIR",
                     help="write RAM, heightmap and pixel golden vectors here")
     args = ap.parse_args(argv)
+    if os.path.dirname(args.prefix):
+        os.makedirs(os.path.dirname(args.prefix), exist_ok=True)
 
     system = TerrainSystem()
     images = 0
 
     def report(label, result):
         nonlocal images
-        pixels, h2, h1, h0, generated = result
-        line = "%-18s seed=0x%03X (%4d)  hex2..0=%s %s %s" % (
-            label, system.seed, system.seed,
-            format(h2, "07b"), format(h1, "07b"), format(h0, "07b"))
+        pixels, codes, generated = result
+        line = "%-28s seed=0x%06X  HEX5..0=%s" % (
+            label, system.seed, " ".join(format(c, "07b") for c in codes))
         if generated:
             name = "%s_%d.bmp" % (args.prefix, images)
             write_bmp(name, pixels)
             images += 1
             print(line + "  -> " + name)
         else:
-            print(line + "  (seed unchanged, screen not updated)")
+            print(line + "  (no press, screen not updated)")
 
-    report("reset, sw=0x%03X" % args.sw, system.step(args.sw, key0_n=1, reset_n=0))
-    for sw in args.press:
-        system.step(sw, key0_n=1)                                # key up
-        report("press, sw=0x%03X" % sw, system.step(sw, key0_n=0))
-        system.step(sw, key0_n=1)                                # release
+    if args.seed is not None:
+        system.input_ctrl.seed = args.seed
+        system.render(args.seed)
+        report("seed 0x%06X" % args.seed, (system.frame, system.hex_codes(), True))
+    else:
+        report("reset, sw=0x%03X" % args.sw,
+               system.step(args.sw, key0_n=1, reset_n=0))
+        for sw, ctr in args.press:
+            system.step(sw, key0_n=1)                            # key up
+            report("press, sw=0x%03X ctr=%d" % (sw, ctr),
+                   system.step(sw, key0_n=0, counter=ctr))
+            system.step(sw, key0_n=1)                            # release
 
     if args.dump_dir:
         dump_vectors(args.dump_dir, system)
