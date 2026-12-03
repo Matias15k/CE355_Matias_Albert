@@ -7,7 +7,7 @@ use work.terrain_pkg.all;
 -- Terrain generator: board top level (DE25-Standard).  STRUCTURAL ONLY.
 --
 --                         +--------------- terrain_gen ----------------+
---   sw(9:0) ------------->|                                            |--> hex2..hex0
+--   sw(9:0) ------------->|                                            |--> hex5..hex0
 --   key0_n -------------->|  input_controller, terrain_engine,         |
 --                         |  heightmap_bram, coordinate_mapper,        |
 --                         |  color_mapper, digit_display x3            |
@@ -47,12 +47,15 @@ entity terrain_gen_system is
         clk_50       : in    std_logic;                      -- CLOCK2_50
         reset_n      : in    std_logic;                      -- CPU_RESET_n
 
-        sw           : in    std_logic_vector(9 downto 0);   -- seed
+        sw           : in    std_logic_vector(9 downto 0);   -- base seed
         key0_n       : in    std_logic;                      -- KEY0: new terrain
 
         hex0         : out   std_logic_vector(6 downto 0);
         hex1         : out   std_logic_vector(6 downto 0);
         hex2         : out   std_logic_vector(6 downto 0);
+        hex3         : out   std_logic_vector(6 downto 0);
+        hex4         : out   std_logic_vector(6 downto 0);
+        hex5         : out   std_logic_vector(6 downto 0);
 
         hdmi_tx_clk  : out   std_logic;
         hdmi_tx_d    : out   std_logic_vector(23 downto 0);
@@ -155,6 +158,9 @@ begin
             hex0         => hex0,
             hex1         => hex1,
             hex2         => hex2,
+            hex3         => hex3,
+            hex4         => hex4,
+            hex5         => hex5,
             engine_busy  => open,
 
             clk_video    => clk_video,

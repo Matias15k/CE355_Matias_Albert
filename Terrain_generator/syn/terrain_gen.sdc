@@ -23,7 +23,7 @@ derive_clock_uncertainty
 set_false_path -from [get_ports {reset_n}]
 set_false_path -from [get_ports {sw[*]}]
 set_false_path -from [get_ports {key0_n}]
-set_false_path -to   [get_ports {hex0[*] hex1[*] hex2[*]}]
+set_false_path -to   [get_ports {hex0[*] hex1[*] hex2[*] hex3[*] hex4[*] hex5[*]}]
 
 #**************************************************************
 # HDMI

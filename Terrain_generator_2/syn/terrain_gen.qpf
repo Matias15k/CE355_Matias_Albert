@@ -1,0 +1,12 @@
+# -------------------------------------------------------------------------- #
+#
+# Quartus Prime
+# Terrain generator project file.
+#
+# -------------------------------------------------------------------------- #
+
+QUARTUS_VERSION = "26.1"
+
+# Revisions
+
+PROJECT_REVISION = "terrain_gen"

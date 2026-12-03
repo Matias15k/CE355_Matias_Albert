@@ -13,7 +13,7 @@ use work.terrain_pkg.all;
 --  +---v--------------+ seed  +---------+   |           +--------v----------+
 --  | input_controller |------>| digit   |   |           | coordinate_mapper |
 --  |  sync, edge,     |       | display |   |           +--------+----------+
---  |  arm, launch     |       |   x3    |-->hex2..hex0  |        | rd_addr
+--  |  arm, launch     |       |   x6    |-->hex5..hex0  |        | rd_addr
 --  +--+--------^------+       +---------+   |           |        v
 --     | seed,  | busy  ^ frame_sync (2FF)   |   +-------+------------------+
 --     | start  |       +--------------------+---| heightmap_bram 64x64x8   |
@@ -38,11 +38,14 @@ entity terrain_gen is
         -- ---- engine domain ----
         clk_engine   : in  std_logic;
         reset_engine : in  std_logic;
-        sw           : in  std_logic_vector(SEED_BITS - 1 downto 0);
+        sw           : in  std_logic_vector(SW_BITS - 1 downto 0);
         key0_n       : in  std_logic;
         hex0         : out std_logic_vector(6 downto 0);
         hex1         : out std_logic_vector(6 downto 0);
         hex2         : out std_logic_vector(6 downto 0);
+        hex3         : out std_logic_vector(6 downto 0);
+        hex4         : out std_logic_vector(6 downto 0);
+        hex5         : out std_logic_vector(6 downto 0);
         engine_busy  : out std_logic;
 
         -- ---- video domain ----
@@ -66,8 +69,6 @@ architecture structural of terrain_gen is
     signal hm_wr_data : std_logic_vector(7 downto 0);
     signal hm_rd_addr : std_logic_vector(HM_ADDR_BITS - 1 downto 0);
     signal height     : std_logic_vector(7 downto 0);
-
-    signal seed_hi : std_logic_vector(3 downto 0);
 
 begin
 
@@ -100,9 +101,9 @@ begin
             hm_wr_data => hm_wr_data
         );
 
-    -- The seed on HEX2..HEX0, in hex: 10 bits -> 0x000 .. 0x3FF.
-    seed_hi <= "00" & seed(9 downto 8);
-
+    -- The full 24-bit mixed seed on HEX5..HEX0, one hex digit each.  It
+    -- identifies the map completely: give it to the Python model
+    -- (--seed 0x......) to redraw what is on the screen.
     u_hex0 : entity work.digit_display
         port map (clock => clk_engine, reset => reset_engine,
                   din => seed(3 downto 0), dout => hex0);
@@ -111,7 +112,16 @@ begin
                   din => seed(7 downto 4), dout => hex1);
     u_hex2 : entity work.digit_display
         port map (clock => clk_engine, reset => reset_engine,
-                  din => seed_hi, dout => hex2);
+                  din => seed(11 downto 8), dout => hex2);
+    u_hex3 : entity work.digit_display
+        port map (clock => clk_engine, reset => reset_engine,
+                  din => seed(15 downto 12), dout => hex3);
+    u_hex4 : entity work.digit_display
+        port map (clock => clk_engine, reset => reset_engine,
+                  din => seed(19 downto 16), dout => hex4);
+    u_hex5 : entity work.digit_display
+        port map (clock => clk_engine, reset => reset_engine,
+                  din => seed(23 downto 20), dout => hex5);
 
     ----------------------------------------------------------------------
     -- The crossing

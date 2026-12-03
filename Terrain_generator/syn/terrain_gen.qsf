@@ -6,7 +6,7 @@
 #   clk_50, reset_n, HDMI, I2C   from Lab 4 / Lab 6
 #   sw[9:0]                      from Lab 2 (SW[0..9])
 #   key0_n                     KEY[0] (same pin as Lab 4 keys_n[0])
-#   hex0..hex2                   from Lab 1
+#   hex0..hex2 from Lab 1, hex3..hex5 from Lab 6
 #
 # Source order does not matter to Quartus; it is listed bottom-up for
 # readability.  TERRAIN_PLL.ip is generated IP (regenerate from the IP
@@ -66,7 +66,7 @@ set_instance_assignment -name IO_STANDARD "1.2-V" -to sw[9]
 set_instance_assignment -name IO_STANDARD "1.2-V" -to key0_n
 
 #============================================================
-# Seven segment: seed shown in hex on HEX2..HEX0 (active low)
+# Seven segment: 24-bit mixed seed on HEX5..HEX0 (active low)
 #============================================================
 set_instance_assignment -name IO_STANDARD "1.2-V" -to hex0[0]
 set_instance_assignment -name IO_STANDARD "1.2-V" -to hex0[1]
@@ -193,3 +193,49 @@ set_location_assignment PIN_BU109 -to hdmi_tx_d[23]
 set_location_assignment PIN_BE111 -to hdmi_tx_int
 set_location_assignment PIN_BF120 -to hdmi_i2c_scl
 set_location_assignment PIN_BH118 -to hdmi_i2c_sda
+
+#============================================================
+# HEX3..HEX5 (from Lab 6): upper half of the 24-bit mixed seed
+#============================================================
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex3[0]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex3[1]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex3[2]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex3[3]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex3[4]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex3[5]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex3[6]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex4[0]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex4[1]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex4[2]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex4[3]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex4[4]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex4[5]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex4[6]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex5[0]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex5[1]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex5[2]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex5[3]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex5[4]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex5[5]
+set_instance_assignment -name IO_STANDARD "1.2-V" -to hex5[6]
+set_location_assignment PIN_CC81 -to hex3[0]
+set_location_assignment PIN_CA81 -to hex3[1]
+set_location_assignment PIN_CH81 -to hex3[2]
+set_location_assignment PIN_CF81 -to hex3[3]
+set_location_assignment PIN_CF89 -to hex3[4]
+set_location_assignment PIN_CH89 -to hex3[5]
+set_location_assignment PIN_CH92 -to hex3[6]
+set_location_assignment PIN_CF92 -to hex4[0]
+set_location_assignment PIN_CA92 -to hex4[1]
+set_location_assignment PIN_CC92 -to hex4[2]
+set_location_assignment PIN_CL76 -to hex4[3]
+set_location_assignment PIN_CK76 -to hex4[4]
+set_location_assignment PIN_CL82 -to hex4[5]
+set_location_assignment PIN_CK80 -to hex4[6]
+set_location_assignment PIN_CL85 -to hex5[0]
+set_location_assignment PIN_CK85 -to hex5[1]
+set_location_assignment PIN_BK69 -to hex5[2]
+set_location_assignment PIN_BP71 -to hex5[3]
+set_location_assignment PIN_BH89 -to hex5[4]
+set_location_assignment PIN_BH71 -to hex5[5]
+set_location_assignment PIN_CH62 -to hex5[6]

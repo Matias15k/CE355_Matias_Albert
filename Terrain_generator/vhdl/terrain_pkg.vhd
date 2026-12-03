@@ -26,8 +26,19 @@ package terrain_pkg is
 
     ----------------------------------------------------------------------
     -- Seed
+    --
+    -- SW_BITS of switches are combined with the value of a free-running
+    -- clock counter, captured the instant KEY0 is pressed, into a
+    -- SEED_BITS mixed seed.  24 bits is exactly what HEX5..HEX0 can show,
+    -- so the number on the display identifies the terrain completely and
+    -- the Python model can redraw any map seen on the board.
+    --
+    -- The counter wraps every 2^24 / 50 MHz = 0.34 s, far faster than a
+    -- person can time a press, so the captured value is effectively
+    -- random: about 24 bits of entropy from human timing alone.
     ----------------------------------------------------------------------
-    constant SEED_BITS : natural := 10;
+    constant SW_BITS   : natural := 10;
+    constant SEED_BITS : natural := 24;
 
     ----------------------------------------------------------------------
     -- PRNG (xorshift32).  The seed is XORed with PRNG_SEED_MIX so the
@@ -112,6 +123,12 @@ package terrain_pkg is
     -- log2 of the grid spacing on the heightmap: 3, 2, 1 for 9, 17, 33.
     function grid_step_bits (n : positive) return natural;
 
+    -- Mix the switches and the captured counter into the 24-bit seed.
+    -- Shift, rotate, negate -- every step is a bijection on 24 bits, so
+    -- for a fixed switch setting each counter value gives its own seed.
+    function seed_mix (sw  : std_logic_vector(SW_BITS - 1 downto 0);
+                       ctr : unsigned(SEED_BITS - 1 downto 0)) return unsigned;
+
     -- One xorshift32 step: x ^= x << 13; x ^= x >> 17; x ^= x << 5.
     function xorshift32 (s : unsigned(31 downto 0)) return unsigned;
 
@@ -144,6 +161,24 @@ package body terrain_pkg is
             severity failure;
         return HM_BITS - log2ceil(n - 1);
     end function grid_step_bits;
+
+    function seed_mix (sw  : std_logic_vector(SW_BITS - 1 downto 0);
+                       ctr : unsigned(SEED_BITS - 1 downto 0)) return unsigned is
+        variable s : unsigned(SEED_BITS - 1 downto 0);
+        variable x : unsigned(SEED_BITS - 1 downto 0);
+    begin
+        -- 1. place the switches at both ends: SW in bits 23:14 and 9:0
+        s := shift_left(resize(unsigned(sw), SEED_BITS), SEED_BITS - SW_BITS)
+             or resize(unsigned(sw), SEED_BITS);
+        x := ctr xor s;
+        -- 2. rotate, so the counter's fast-changing low bits reach the top
+        x := rotate_left(x, 7);
+        -- 3. negate (two's complement): carries smear each bit upward
+        x := (not x) + 1;
+        -- 4. xorshift right: lets the top bits fold back down
+        x := x xor shift_right(x, 11);
+        return x;
+    end function seed_mix;
 
     function xorshift32 (s : unsigned(31 downto 0)) return unsigned is
         variable x : unsigned(31 downto 0) := s;

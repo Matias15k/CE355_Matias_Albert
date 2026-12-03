@@ -27,3 +27,20 @@ Lab6/memory/vr360_image_1.mif
 Lab6/memory/vr360_image_2.mif
 Lab6/images/vr360_image_1.jpg
 Lab6/images/vr360_image_2.jpg
+
+# Terrain generator 2: keep sources, ignore tool output.
+Terrain_generator_2/sim/work/
+Terrain_generator_2/sim/transcript
+Terrain_generator_2/sim/*.wlf
+Terrain_generator_2/sim/sim_log.txt
+Terrain_generator_2/sim/golden/
+Terrain_generator_2/syn/qdb/
+Terrain_generator_2/syn/dni/
+Terrain_generator_2/syn/output_files/
+Terrain_generator_2/syn/tmp-clearbox/
+Terrain_generator_2/syn/*.qws
+Terrain_generator_2/syn/*.qdf
+Terrain_generator_2/syn/serv_req_info.txt
+Terrain_generator_2/syn/compile_log.txt
+Terrain_generator_2/model/*.bmp
+Terrain_generator_2/model/__pycache__/

@@ -8,7 +8,7 @@ use work.terrain_pkg.all;
 --------------------------------------------------------------------------
 -- Testbench for the terrain generator core.
 --
---     terrain_gen ==> image_0.bmp, image_1.bmp, image_2.bmp
+--     terrain_gen ==> image_0.bmp .. image_3.bmp
 --
 -- Like Lab 4, the testbench plays the part of hdmi itself: it generates
 -- frame_sync and pixel_req with the real 800 x 525 raster timing at
@@ -32,20 +32,28 @@ use work.terrain_pkg.all;
 --          python ../model/terrain_model.py --sw 0x2A5 --dump-dir golden
 --      If golden/pixels.hex is not there, this check is skipped (noted).
 --   3. The engine is never busy during active video (no tearing).
---   4. The right number of generations: a key press with an UNCHANGED
---      seed and a switch change WITHOUT a key press must both do nothing.
+--   4. The right number of generations: every key press makes a new
+--      terrain, even with unchanged switches; a switch change WITHOUT a
+--      press does nothing.
 --   5. Key bounce: every press is simulated with contact bounce.
---   6. HEX2..HEX0 show the seed.
+--   6. The seed, READ BACK OFF HEX5..HEX0, is exactly
+--      mix(SW at the press, entropy counter at the last bounce).  The tb
+--      keeps a replica of the counter to predict it, and its own
+--      integer version of the mix.  Every frame is then checked against
+--      the reference model drawn from that displayed seed -- which also
+--      proves the display alone is enough to reproduce a map.
+--   7. Power-up: the seed is mix(SW, 0), i.e. reproducible.
 --
 -- SCENARIO
 --
---   reset, SW = 0x2A5                -> generation 1 in vblank 0
---   frame 0 (active): press KEY0 with SW still 0x2A5   (must be ignored)
---                     then move SW to 0x155, no press  (must be ignored)
---   frame 1: still 0x2A5.  Press KEY0 (SW = 0x155)
---   frame 2: 0x155                   -> generation 2 in vblank 2
+--   reset, SW = 0x2A5         -> generation 1 in vblank 0: mix(0x2A5, 0)
+--   frame 0: press KEY0, SW still 0x2A5; then SW -> 0x155, no press
+--   frame 1: new seed (same SW, new press time).  Press KEY0 (SW 0x155),
+--            then SW -> 0x3FF, no press
+--   frame 2: new seed from 0x155
+--   frame 3: unchanged -- the last switch move had no press
 --
--- RUNTIME: three full frames, about 5 million video clocks.
+-- RUNTIME: four full frames, about 7 million video clocks.
 --------------------------------------------------------------------------
 entity terrain_gen_tb is
     generic (
@@ -69,6 +77,7 @@ architecture behavioral of terrain_gen_tb is
 
     constant SEED_A : natural := 16#2A5#;
     constant SEED_B : natural := 16#155#;
+    constant SEED_C : natural := 16#3FF#;
 
     type frame_t is array (0 to N_PIXELS - 1) of std_logic_vector(23 downto 0);
     type char_file_t is file of character;
@@ -81,9 +90,9 @@ architecture behavioral of terrain_gen_tb is
     signal clk_video    : std_logic := '0';
     signal reset_engine : std_logic := '1';
     signal reset_video  : std_logic := '1';
-    signal sw           : std_logic_vector(SEED_BITS - 1 downto 0) := (others => '0');
+    signal sw           : std_logic_vector(SW_BITS - 1 downto 0) := (others => '0');
     signal key0_n       : std_logic := '1';
-    signal hex0, hex1, hex2 : std_logic_vector(6 downto 0);
+    signal hex0, hex1, hex2, hex3, hex4, hex5 : std_logic_vector(6 downto 0);
     signal engine_busy  : std_logic;
     signal frame_sync   : std_logic := '1';
     signal pixel_req    : std_logic := '0';
@@ -99,6 +108,7 @@ architecture behavioral of terrain_gen_tb is
     signal gen_count    : natural := 0;          -- generations started
     signal check_errors : natural := 0;          -- from the stimulus checks
     signal tear_errors  : natural := 0;          -- from the engine monitor
+    signal tb_ctr       : natural := 0;          -- replica of the entropy counter
 
     ----------------------------------------------------------------------
     -- Reference model, integer arithmetic
@@ -262,11 +272,59 @@ architecture behavioral of terrain_gen_tb is
         report "Wrote " & file_name severity note;
     end procedure write_bmp;
 
-    function hex3 (n : natural) return string is
+    function hex6 (n : natural) return string is
         constant D : string(1 to 16) := "0123456789ABCDEF";
+        variable s : string(1 to 8) := "0x000000";
     begin
-        return "0x" & D(n / 256 mod 16 + 1) & D(n / 16 mod 16 + 1) & D(n mod 16 + 1);
-    end function hex3;
+        for i in 0 to 5 loop
+            s(8 - i) := D((n / 16 ** i) mod 16 + 1);
+        end loop;
+        return s;
+    end function hex6;
+
+    ----------------------------------------------------------------------
+    -- Seed mix, written independently of terrain_pkg.seed_mix: integer
+    -- arithmetic for the placement, rotate and negate.
+    ----------------------------------------------------------------------
+    function model_mix (sw, ctr : natural) return natural is
+        constant M : natural := 2 ** SEED_BITS;
+        variable x : natural;
+        variable u : unsigned(SEED_BITS - 1 downto 0);
+    begin
+        -- SW in bits 23:14 and 9:0, XORed with the counter
+        u := to_unsigned(ctr, SEED_BITS) xor
+             to_unsigned(sw * 2 ** (SEED_BITS - SW_BITS) + sw, SEED_BITS);
+        x := to_integer(u);
+        x := (x * 128) mod M + x / 2 ** (SEED_BITS - 7);   -- rotate left 7
+        x := (M - x) mod M;                                 -- negate
+        u := to_unsigned(x, SEED_BITS);
+        u := u xor to_unsigned(x / 2048, SEED_BITS);        -- x ^= x >> 11
+        return to_integer(u);
+    end function model_mix;
+
+    -- The seed as read back off HEX5..HEX0; -1 if a digit is not a
+    -- valid hex pattern.
+    impure function displayed_seed return integer is
+        type digits_t is array (0 to 5) of std_logic_vector(6 downto 0);
+        variable d : digits_t;
+        variable v, nib : integer;
+    begin
+        d := (hex0, hex1, hex2, hex3, hex4, hex5);
+        v := 0;
+        for i in 5 downto 0 loop
+            nib := -1;
+            for k in 0 to 15 loop
+                if d(i) = SEG(k) then
+                    nib := k;
+                end if;
+            end loop;
+            if nib < 0 then
+                return -1;
+            end if;
+            v := v * 16 + nib;
+        end loop;
+        return v;
+    end function displayed_seed;
 
 begin
 
@@ -285,6 +343,9 @@ begin
             hex0         => hex0,
             hex1         => hex1,
             hex2         => hex2,
+            hex3         => hex3,
+            hex4         => hex4,
+            hex5         => hex5,
             engine_busy  => engine_busy,
             clk_video    => clk_video,
             reset_video  => reset_video,
@@ -364,7 +425,7 @@ begin
                          & integer'image(N_PIXELS) severity error;
 
                 if ( exp_seed /= expect_seed ) then
-                    report "computing reference frame for seed " & hex3(expect_seed);
+                    report "computing reference frame for seed " & hex6(expect_seed);
                     model_frame(expect_seed, expected);
                     exp_seed := expect_seed;
                 end if;
@@ -383,7 +444,7 @@ begin
                     end if;
                 end loop;
                 report "frame " & integer'image(frame_count) & " (seed "
-                     & hex3(expect_seed) & "): " & integer'image(errs)
+                     & hex6(expect_seed) & "): " & integer'image(errs)
                      & " pixel mismatches against the reference model";
                 pixel_errors <= pixel_errors + errs;
 
@@ -430,6 +491,20 @@ begin
     end process raster;
 
     ----------------------------------------------------------------------
+    -- Replica of the DUT's free-running entropy counter: same reset, same
+    -- clock, so it holds the same value on every edge.  Lets the stimulus
+    -- predict the exact seed a press will produce.
+    ----------------------------------------------------------------------
+    tb_counter : process (clk_engine, reset_engine) is
+    begin
+        if ( reset_engine = '1' ) then
+            tb_ctr <= 0;
+        elsif rising_edge(clk_engine) then
+            tb_ctr <= (tb_ctr + 1) mod 2 ** SEED_BITS;
+        end if;
+    end process tb_counter;
+
+    ----------------------------------------------------------------------
     -- Engine monitor: count generations, time them, and make sure none
     -- ever overlaps active video.
     ----------------------------------------------------------------------
@@ -441,7 +516,7 @@ begin
             if ( engine_busy = '1' and busy_prev = '0' ) then
                 t_start := now;
                 gen_count <= gen_count + 1;
-                report "generation started, seed " & hex3(to_integer(unsigned(sw)));
+                report "generation started";
             elsif ( engine_busy = '0' and busy_prev = '1' ) then
                 report "generation finished in " & time'image(now - t_start)
                      & " (vertical blank is 1440 us)";
@@ -459,17 +534,24 @@ begin
     ----------------------------------------------------------------------
     stimulus : process is
 
-        -- A press with contact bounce on both edges.
+        variable press_sw   : natural;     -- SW at the last press
+        variable press_ctr  : natural;     -- tb_ctr at its last falling edge
+        variable prev_seed  : natural;
+        variable shown      : integer;
+
+        -- A press with contact bounce on both edges.  Every falling edge
+        -- re-captures the counter in the DUT, so the LAST one counts.
         procedure press_key is
         begin
+            press_sw := to_integer(unsigned(sw));
             for i in 1 to 4 loop
-                key0_n <= '0'; wait for 7 us;
-                key0_n <= '1'; wait for 5 us;
+                key0_n <= '0'; press_ctr := tb_ctr; wait for 7 us;
+                key0_n <= '1';                      wait for 5 us;
             end loop;
-            key0_n <= '0'; wait for 500 us;               -- held
+            key0_n <= '0'; press_ctr := tb_ctr; wait for 500 us;     -- held
             for i in 1 to 3 loop
-                key0_n <= '1'; wait for 6 us;
-                key0_n <= '0'; wait for 4 us;
+                key0_n <= '1';                      wait for 6 us;
+                key0_n <= '0'; press_ctr := tb_ctr; wait for 4 us;
             end loop;
             key0_n <= '1';
         end procedure press_key;
@@ -484,54 +566,85 @@ begin
             end if;
         end procedure check;
 
-        procedure check_hex (constant seed : in natural) is
+        -- The press is seen by the DUT after its two-flop synchronizer, a
+        -- couple of clocks after the tb drove it; accept a small window
+        -- and report the offset that matched.
+        procedure check_press_seed (constant seed : in integer) is
+            variable found : integer := -1;
         begin
-            check(hex0 = SEG(seed mod 16) and hex1 = SEG(seed / 16 mod 16) and
-                  hex2 = SEG(seed / 256), "HEX2..HEX0 show " & hex3(seed));
-        end procedure check_hex;
+            for k in 0 to 4 loop
+                if seed = model_mix(press_sw, (press_ctr + k) mod 2 ** SEED_BITS) then
+                    found := k;
+                end if;
+            end loop;
+            check(found >= 0, "seed " & hex6(seed) & " = mix(SW " & hex6(press_sw)
+                  & ", counter " & integer'image(press_ctr) & " + "
+                  & integer'image(found) & " synchronizer clocks)");
+        end procedure check_press_seed;
 
     begin
-        sw <= std_logic_vector(to_unsigned(SEED_A, SEED_BITS));
+        sw <= std_logic_vector(to_unsigned(SEED_A, SW_BITS));
         wait for 200 ns;
         wait until falling_edge(clk_engine);
         reset_engine <= '0';
         reset_video  <= '0';
 
-        -- ---- frame 0 ----
+        -- ---- frame 0: power-up terrain, from the switches alone ----
         wait until frame_sync = '0';                     -- active video begins
+        shown := displayed_seed;
+        expect_seed <= shown;
         check(gen_count = 1, "one generation after reset");
-        check_hex(SEED_A);
+        check(shown = model_mix(SEED_A, 0),
+              "power-up seed " & hex6(shown) & " = mix(SW " & hex6(SEED_A)
+              & ", counter 0) -- reproducible");
+        prev_seed := shown;
 
         wait for 2 ms;
-        report "pressing KEY0 with SW unchanged (" & hex3(SEED_A) & ")";
+        report "pressing KEY0 with SW unchanged (" & hex6(SEED_A) & ")";
         press_key;
         wait for 1 ms;
-        report "moving SW to " & hex3(SEED_B) & " without pressing";
-        sw <= std_logic_vector(to_unsigned(SEED_B, SEED_BITS));
+        report "moving SW to " & hex6(SEED_B) & " after the press";
+        sw <= std_logic_vector(to_unsigned(SEED_B, SW_BITS));
 
-        -- ---- frame 1 ----
+        -- ---- frame 1: the same-switch press still made a new terrain ----
         wait until frame_count = 1;
         wait until frame_sync = '0';
-        check(gen_count = 1, "no generation for same-seed press or unpressed switch change");
-        check_hex(SEED_A);
+        shown := displayed_seed;
+        expect_seed <= shown;
+        check(gen_count = 2, "press with unchanged SW generated a new terrain");
+        check(shown /= prev_seed, "new seed differs from the previous one");
+        check_press_seed(shown);              -- uses SW captured AT the press
+        prev_seed := shown;
 
         wait for 2 ms;
-        report "pressing KEY0 with SW = " & hex3(SEED_B);
+        report "pressing KEY0 with SW = " & hex6(SEED_B);
         press_key;
+        wait for 1 ms;
+        report "moving SW to " & hex6(SEED_C) & " without pressing";
+        sw <= std_logic_vector(to_unsigned(SEED_C, SW_BITS));
 
-        -- ---- frame 2 ----
-        wait until frame_count = 2;                      -- frame 1 checked as A
-        expect_seed <= SEED_B;
+        -- ---- frame 2: new switches + new press time ----
+        wait until frame_count = 2;
         wait until frame_sync = '0';
-        check(gen_count = 2, "new seed generated in the next vertical blank");
-        check_hex(SEED_B);
+        shown := displayed_seed;
+        expect_seed <= shown;
+        check(gen_count = 3, "second press generated in the next vertical blank");
+        check(shown /= prev_seed, "new seed differs from the previous one");
+        check_press_seed(shown);
+        prev_seed := shown;
 
+        -- ---- frame 3: no press, so nothing may change ----
         wait until frame_count = 3;
+        wait until frame_sync = '0';
+        check(gen_count = 3, "switch change without a press does nothing");
+        check(displayed_seed = prev_seed, "display still shows " & hex6(prev_seed));
+
+        wait until frame_count = 4;
         wait for 1 us;
 
         report "==============================================";
         if ( pixel_errors = 0 and check_errors = 0 and tear_errors = 0 ) then
-            report "TERRAIN TB PASSED: 3 frames, all pixels match";
+            report "TERRAIN TB PASSED: 4 frames, all pixels match";
         else
             report "TERRAIN TB FAILED: " & integer'image(pixel_errors)
                  & " pixel errors, " & integer'image(check_errors + tear_errors)

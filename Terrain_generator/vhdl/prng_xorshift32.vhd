@@ -8,7 +8,8 @@ use work.terrain_pkg.all;
 --
 -- Period 2^32 - 1, three XOR-shift levels of logic, no multipliers.
 --
---   load   state <= seed xor PRNG_SEED_MIX   (never zero)
+--   load   state <= seed xor PRNG_SEED_MIX   (24-bit seed: top byte is
+--          always 0x9E, so the state can never be zero)
 --   step   state <= xorshift32(state)
 --
 -- rand_byte is the top byte of the state AFTER the next step, available
