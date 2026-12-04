@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
 -- This module decides which terrain pixels should be calculated next
--- It converts screen coordinates into heightmap addresses and keeps the rendering pipeline ahead of HDMI
--- It also tracks when the engine is busy and flushes the pixel FIFO at frame boundaries
---------------------------------------------------------------------------
+-- It turns screen positions into heightmap addresses and keeps the renderer ahead of HDMI
+-- It also waits for terrain generation to finish before using a new frame
+
 entity coordinate_mapper is
     port (
         clock       : in  std_logic;
@@ -16,15 +15,12 @@ entity coordinate_mapper is
         pixel_req   : in  std_logic;
         engine_busy : in  std_logic;                  -- engine domain, async
 
-        -- ---- to the heightmap banks ----
         rd_addr     : out bank_addr_t;
 
-        -- ---- to display_interp, aligned with rd_addr ----
         tx, ty      : out unsigned(7 downto 0);
         p0x, p0y    : out std_logic;                  -- parity of (hx, hy)
         valid       : out std_logic;
 
-        -- ---- to pixel_fifo ----
         flush       : out std_logic
     );
 end entity coordinate_mapper;
@@ -32,8 +28,9 @@ end entity coordinate_mapper;
 
 architecture rtl of coordinate_mapper is
 
-    -- run-ahead control
-    signal ix          : unsigned(9 downto 0);        -- next pixel to issue
+    -- ix and iy point to the next screen pixel that should enter the renderer
+    -- They are separate from HDMI's current pixel because this design intentionally runs ahead
+    signal ix          : unsigned(9 downto 0);
     signal iy          : unsigned(9 downto 0);
     signal outstanding : natural range 0 to RENDER_DEPTH;
     signal fs_prev     : std_logic;
@@ -44,7 +41,6 @@ architecture rtl of coordinate_mapper is
     attribute preserve : boolean;
     attribute preserve of busy_meta, busy_sync : signal is true;
 
-    -- C1
     signal c1_valid : std_logic;
     signal c1_u     : unsigned(14 downto 0);
     signal c1_v     : unsigned(14 downto 0);
@@ -54,6 +50,8 @@ begin
     flush <= frame_sync and not issue_en;
 
     control : process (clock, reset) is
+-- This process keeps a small number of pixels in flight so the renderer stays ahead
+
         variable fs_rise : boolean;
         variable issue   : boolean;
         variable pop     : boolean;
@@ -79,7 +77,6 @@ begin
             fs_rise   := frame_sync = '1' and fs_prev = '0';
 
             if ( fs_rise ) then
-                -- start of vertical blank: forget everything
                 ix          <= (others => '0');
                 iy          <= (others => '0');
                 outstanding <= 0;
@@ -87,7 +84,6 @@ begin
                 issue_en    <= '0';
                 c1_valid    <= '0';
             else
-                -- priming gate
                 if ( frame_sync = '1' and issue_en = '0' ) then
                     if ( guard /= RENDER_GUARD ) then
                         guard <= guard + 1;
@@ -125,8 +121,11 @@ begin
     end process control;
 
 
-    -- C2: cell, weights, and one address per bank
     banks : process (clock, reset) is
+    -- The fixed-point values are split into a cell coordinate and a fractional distance
+    -- The fractional part becomes the weight used later by display_interp
+-- Each heightmap corner is sent to the bank that stores it
+
         variable hx, hy, x1, y1, xs, ys : unsigned(HM_BITS - 1 downto 0);
     begin
         if ( reset = '1' ) then
@@ -143,7 +142,6 @@ begin
             y1 := hy + 1;
 
             for b in 0 to 3 loop
-                -- bank b holds column parity (b mod 2), row parity (b / 2)
                 if ( (hx(0) = '1') = (b mod 2 = 1) ) then xs := hx; else xs := x1; end if;
                 if ( (hy(0) = '1') = (b / 2 = 1) )   then ys := hy; else ys := y1; end if;
                 rd_addr(b) <= std_logic_vector(ys(HM_BITS - 1 downto 1) & xs(HM_BITS - 1 downto 1));

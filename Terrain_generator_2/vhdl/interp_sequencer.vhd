@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module walks through every cell in the 128 by 128 heightmap
--- It generates the coordinates and read phases needed by the interpolators
--- After the last cell, it waits long enough for the pipeline to finish
---------------------------------------------------------------------------
+-- This module visits every cell in the heightmap
+-- It supplies coordinates and read phases to the interpolators in the right order
+-- It waits a few extra clocks at the end so the pipeline can drain
+
 entity interp_sequencer is
     port (
         clock : in  std_logic;
@@ -25,15 +24,21 @@ end entity interp_sequencer;
 
 
 architecture rtl of interp_sequencer is
-    constant DRAIN : natural := 8;      -- > interpolator + combiner latency
+    constant DRAIN : natural := 8;
 
     type state_t is (IDLE, SWEEP, FLUSH);
     signal state : state_t;
     signal count : unsigned(2 * HM_BITS downto 0);
     signal drain_count : natural range 0 to DRAIN;
+    -- The interpolators and combiner have a few clocks of latency
+    -- FLUSH keeps busy high until their final values have reached the heightmap write port
 begin
 
     process (clock, reset) is
+    -- During SWEEP, the counter visits every cell and cycles through its two read phases
+    -- FLUSH is intentionally separate from IDLE so the last pipeline results are not lost
+-- The counter packs the cell coordinates and the read phase into one sequence
+
     begin
         if ( reset = '1' ) then
             state       <= IDLE;

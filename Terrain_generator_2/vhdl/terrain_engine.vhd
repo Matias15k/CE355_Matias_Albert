@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module generates the terrain heightmap at 50 MHz
--- It creates four random grids, interpolates them in parallel, combines the results, and writes the finished map
--- It reports when generation is in progress
---------------------------------------------------------------------------
+-- This module builds the terrain heightmap at 50 MHz
+-- It creates several random grids, smooths them, combines them, and writes the finished map
+-- The busy output stays high while that work is in progress
+
 entity terrain_engine is
     port (
         clock      : in  std_logic;
@@ -55,6 +54,7 @@ architecture structural of terrain_engine is
     signal oct_valid      : std_logic;
 
 begin
+    -- These blocks run in order: create the grids, interpolate them, then write the final heightmap
 
     busy <= fsm_busy or seq_busy;
 
@@ -69,6 +69,7 @@ begin
         );
 
     u_grid_init : entity work.grid_init_fsm
+        -- Grid initialization owns the PRNG and writes the four coarse grids
         port map (
             clock       => clock,
             reset       => reset,
@@ -86,9 +87,6 @@ begin
             grids_ready => grids_ready
         );
 
-    ----------------------------------------------------------------------
-    -- Grid RAMs (two read ports each)
-    ----------------------------------------------------------------------
     u_ram1 : entity work.grid_ram
         generic map (DEPTH => GRID1_N * GRID1_N, ADDR_WIDTH => A1)
         port map (clock => clock, wr_en => g_wr_en1,
@@ -117,10 +115,9 @@ begin
                   rd_addr_a => ra4, rd_data_a => da4,
                   rd_addr_b => rb4, rd_data_b => db4);
 
-    ----------------------------------------------------------------------
-    -- Interpolation
-    ----------------------------------------------------------------------
     u_sequencer : entity work.interp_sequencer
+        -- All four interpolators receive the same cell coordinates and phase
+        -- Their different grid sizes produce aligned terrain detail at the same output address
         port map (
             clock => clock,
             reset => reset,
@@ -132,8 +129,6 @@ begin
             busy  => seq_busy
         );
 
-    -- All four pipelines are identical, so interp1's address and valid
-    -- speak for all of them; the others' copies are trimmed by synthesis
     u_interp1 : entity work.bilinear_interp
         generic map (N => GRID1_N)
         port map (clock => clock, reset => reset,
@@ -163,6 +158,8 @@ begin
                   value => o4, out_addr => open, out_valid => open);
 
     u_combiner : entity work.octave_combiner
+-- The combiner is the last stage before data crosses into the video-side heightmap
+
         port map (
             clock    => clock,
             reset    => reset,

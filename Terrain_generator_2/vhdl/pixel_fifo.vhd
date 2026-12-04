@@ -3,11 +3,9 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module temporarily stores finished video pixels
--- It lets the terrain renderer calculate pixels ahead of the HDMI raster and releases them in display order
--- The FIFO also tracks whether it is full or empty
---------------------------------------------------------------------------
+-- This FIFO holds pixels that were calculated before HDMI needs them
+-- It lets the renderer work ahead while still sending pixels out in order
+
 entity pixel_fifo is
     port (
         clock     : in  std_logic;
@@ -33,6 +31,10 @@ architecture rtl of pixel_fifo is
 begin
 
     process (clock, reset) is
+-- Pixels are written as soon as they are ready and read when HDMI asks for them
+-- A write advances wr_ptr and a read advances rd_ptr
+-- The count controls full and empty behavior and prevents either side from moving too far ahead
+
         variable do_wr, do_rd : boolean;
     begin
         if ( reset = '1' ) then

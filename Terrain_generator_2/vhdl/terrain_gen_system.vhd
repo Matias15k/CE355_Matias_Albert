@@ -3,10 +3,9 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This is the board-level top module for the terrain generator
--- It creates the engine and video clocks, synchronizes reset, connects the terrain core, and connects the HDMI transmitter
---------------------------------------------------------------------------
+-- This is the board-level wrapper for the terrain generator
+-- It creates the clocks, handles reset, connects the terrain core, and drives the HDMI transmitter
+
 entity terrain_gen_system is
     port (
         clk_50       : in    std_logic;                      -- CLOCK2_50
@@ -39,10 +38,9 @@ architecture structural of terrain_gen_system is
 
     constant VIDEO_FREQUENCY : natural := 100_000_000;
     constant PIX_DIV         : natural := 4;          -- 100 MHz / 4 = 25 MHz
+    -- HDMI consumes one pixel every four video clocks
+    -- The 100 MHz video clock leaves enough time for the renderer to stay ahead
 
-    ----------------------------------------------------------------------
-    -- PLL: Quartus IP (syn/TERRAIN_PLL.ip), 50 MHz in
-    ----------------------------------------------------------------------
     component TERRAIN_PLL is
         port (
             refclk   : in  std_logic;
@@ -88,10 +86,9 @@ architecture structural of terrain_gen_system is
     signal pixel      : std_logic_vector(23 downto 0);
 
 begin
+-- The PLL and reset logic prepare the two clock domains used by the design
 
-    ----------------------------------------------------------------------
-    -- Clocks and resets
-    ----------------------------------------------------------------------
+
     u_pll : TERRAIN_PLL
         port map (
             refclk   => clk_50,
@@ -102,19 +99,20 @@ begin
         );
 
     reset_async <= (not reset_n) or (not pll_locked);
+    -- The design stays in reset while the board reset is pressed or the PLL has not locked
 
     u_reset_engine : entity work.reset_sync
         port map (clock => clk_engine, reset_in => reset_async,
                   reset_out => reset_engine);
 
     u_reset_video : entity work.reset_sync
+        -- Each clock domain gets its own synchronized copy of reset
         port map (clock => clk_video, reset_in => reset_async,
                   reset_out => reset_video);
 
-    ----------------------------------------------------------------------
-    -- Terrain generator core
-    ----------------------------------------------------------------------
     u_terrain : entity work.terrain_gen
+-- The terrain core supplies pixels to the HDMI controller and seed digits to the board
+
         port map (
             clk_engine   => clk_engine,
             reset_engine => reset_engine,
@@ -135,10 +133,8 @@ begin
             pixel        => pixel
         );
 
-    ----------------------------------------------------------------------
-    -- HDMI controller (provided)
-    ----------------------------------------------------------------------
     u_hdmi : hdmi
+        -- HDMI owns the raster timing and asks the terrain core for pixels
         generic map (
             CLK_FREQUENCY => VIDEO_FREQUENCY,
             PIX_DIV       => PIX_DIV,

@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module turns an 8-bit terrain height into a 24-bit RGB color
--- A lookup table assigns colors for water, beach, grass, forest, rock, and snow
--- The output is registered for the video pipeline
---------------------------------------------------------------------------
+-- This module changes an 8-bit terrain height into an RGB pixel
+-- A small lookup table gives different colors to water, land, rock, and snow
+-- The result is registered so it fits neatly into the video pipeline
+
 entity color_mapper is
     port (
         clock     : in  std_logic;
@@ -20,9 +19,14 @@ entity color_mapper is
 end entity color_mapper;
 
 architecture rtl of color_mapper is
+    -- The ROM is built once from the color bands in terrain_pkg
+    -- That keeps the pixel path to one table lookup instead of several comparisons and arithmetic operations
     constant COLOR_ROM : color_rom_t := build_color_rom;
 begin
     rom : process (clock) is
+    -- A height of zero selects the first entry and 255 selects the last entry
+    -- The registered output gives the rest of the video pipeline a predictable one-clock delay
+
     begin
         if rising_edge(clock) then
             pixel <= COLOR_ROM(to_integer(unsigned(height)));
@@ -30,6 +34,8 @@ begin
     end process rom;
 
     valid_reg : process (clock, reset) is
+-- The valid flag is delayed with the pixel so they stay together
+
     begin
         if ( reset = '1' ) then
             out_valid <= '0';

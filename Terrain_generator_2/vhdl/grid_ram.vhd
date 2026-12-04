@@ -2,11 +2,9 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
---------------------------------------------------------------------------
--- This module stores one random terrain grid
--- It has one write port and two registered read ports so two grid values can be read at the same time
--- Two memory copies provide the two read ports
---------------------------------------------------------------------------
+-- This memory stores one random terrain grid
+-- It writes once per clock and has two registered read ports so two values can be fetched together
+
 entity grid_ram is
     generic (
         DEPTH      : positive;
@@ -25,8 +23,8 @@ entity grid_ram is
 end entity grid_ram;
 
 architecture rtl of grid_ram is
-    -- Full address space, so no bounds check (which would stop inference)
     type mem_t is array (0 to 2 ** ADDR_WIDTH - 1) of std_logic_vector(7 downto 0);
+    -- The array uses the full address range so Quartus can infer block RAM cleanly
     signal mem_a : mem_t := (others => (others => '0'));
     signal mem_b : mem_t := (others => (others => '0'));
 begin
@@ -34,6 +32,8 @@ begin
         report "grid_ram: DEPTH does not fit in ADDR_WIDTH" severity failure;
 
     copy_a : process (clock) is
+-- The two copies share writes but provide independent reads
+
     begin
         if rising_edge(clock) then
             if ( wr_en = '1' ) then

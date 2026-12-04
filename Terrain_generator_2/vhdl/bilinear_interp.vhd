@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module smoothly blends nearby grid values to estimate terrain height
--- It reads the four corners around each heightmap cell and uses a small pipeline to calculate the blended result
--- Several copies run in parallel for different terrain detail levels
---------------------------------------------------------------------------
+-- This module blends nearby grid values to estimate the height at one point
+-- It reads the four surrounding corners and passes the result through a short pipeline
+-- Multiple copies run at the same time for different levels of terrain detail
+
 entity bilinear_interp is
     generic (
         N : positive                        -- grid is N x N
@@ -16,19 +15,16 @@ entity bilinear_interp is
         clock     : in  std_logic;
         reset     : in  std_logic;
 
-        -- ---- from the sequencer ----
         hx        : in  unsigned(HM_BITS - 1 downto 0);
         hy        : in  unsigned(HM_BITS - 1 downto 0);
         phase     : in  std_logic;
         in_valid  : in  std_logic;
 
-        -- ---- grid RAM read ports (1 clock latency) ----
         rd_addr_a : out std_logic_vector(log2ceil(N * N) - 1 downto 0);   -- top row
         rd_data_a : in  std_logic_vector(7 downto 0);
         rd_addr_b : out std_logic_vector(log2ceil(N * N) - 1 downto 0);   -- bottom row
         rd_data_b : in  std_logic_vector(7 downto 0);
 
-        -- ---- to the octave combiner ----
         value     : out unsigned(7 downto 0);
         out_addr  : out unsigned(HM_ADDR_BITS - 1 downto 0);   -- hy & hx
         out_valid : out std_logic
@@ -39,6 +35,8 @@ end entity bilinear_interp;
 architecture rtl of bilinear_interp is
 
     constant SB : natural := grid_step_bits(N);   -- 4, 3, 2, 1
+    -- SB tells us how far apart neighboring points are in this grid
+    -- Because the spacing is a power of two, the cell index and interpolation fraction can be found with shifts
 
     function frac8 (h : unsigned(HM_BITS - 1 downto 0)) return unsigned is
         variable f : unsigned(7 downto 0) := (others => '0');
@@ -62,10 +60,9 @@ architecture rtl of bilinear_interp is
 
 begin
 
-    ----------------------------------------------------------------------
-    -- S0: column gx + phase, rows gy (port A) and gy + 1 (port B)
-    ----------------------------------------------------------------------
     address : process (hx, hy, phase) is
+-- The address logic picks the two grid rows needed for the current phase
+
         variable gx, gy : natural;
     begin
         gx := to_integer(hx(HM_BITS - 1 downto SB));
@@ -79,6 +76,9 @@ begin
 
 
     pipeline : process (clock, reset) is
+    -- The pipeline first remembers the requested cell, then collects both corners
+    -- Once all four values are present, it interpolates across the cell in two directions
+
     begin
         if ( reset = '1' ) then
             s1_valid  <= '0';
@@ -101,13 +101,11 @@ begin
             out_addr  <= (others => '0');
             out_valid <= '0';
         elsif rising_edge(clock) then
-            -- S0 -> S1
             s1_valid <= in_valid;
             s1_phase <= phase;
             s1_hx    <= hx;
             s1_hy    <= hy;
 
-            -- S1: capture the column that just came out of the RAM
             s2_valid <= '0';
             if ( s1_valid = '1' ) then
                 if ( s1_phase = '0' ) then
@@ -122,14 +120,12 @@ begin
             s2_hx <= s1_hx;
             s2_hy <= s1_hy;
 
-            -- S2: along x
             top      <= lerp8(v00, v10, frac8(s2_hx));
             bot      <= lerp8(v01, v11, frac8(s2_hx));
             s3_valid <= s2_valid;
             s3_hx    <= s2_hx;
             s3_hy    <= s2_hy;
 
-            -- S3: along y
             value     <= lerp8(top, bot, frac8(s3_hy));
             out_addr  <= s3_hy & s3_hx;
             out_valid <= s3_valid;

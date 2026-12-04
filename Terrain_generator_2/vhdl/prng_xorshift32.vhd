@@ -3,10 +3,9 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module generates repeatable pseudo-random values from a seed
--- It uses a 32-bit xorshift algorithm and provides one random byte for grid initialization
---------------------------------------------------------------------------
+-- This module produces repeatable pseudo-random values from a seed
+-- It uses a small 32-bit xorshift circuit and exposes one random byte at a time
+
 entity prng_xorshift32 is
     port (
         clock     : in  std_logic;
@@ -23,8 +22,12 @@ architecture rtl of prng_xorshift32 is
     signal nxt   : unsigned(31 downto 0);
 begin
     nxt <= xorshift32(state);
+    -- nxt is calculated continuously so the byte produced by the next step is already available
 
     process (clock, reset) is
+-- load mixes the user seed into a nonzero state
+-- step commits the next xorshift value and lets the grid initializer consume its top byte
+
     begin
         if ( reset = '1' ) then
             state <= PRNG_SEED_MIX;

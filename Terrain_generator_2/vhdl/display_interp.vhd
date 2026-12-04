@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
 -- This module smooths the heightmap while it is being displayed
--- It reads four nearby height values and blends them according to the pixel position
--- Its output is a height value for the color mapper
---------------------------------------------------------------------------
+-- It blends the four nearby height values based on the pixel's position
+-- The result goes to the color mapper
+
 entity display_interp is
     port (
         clock     : in  std_logic;
@@ -34,6 +33,8 @@ architecture rtl of display_interp is
     signal i1_valid  : std_logic;
 
     function bank_of (py, px : std_logic) return natural is
+    -- The heightmap is stored by row and column parity
+    -- This function tells the renderer which bank contains a requested corner
     begin
         if py = '1' then
             if px = '1' then return 3; else return 2; end if;
@@ -44,6 +45,9 @@ architecture rtl of display_interp is
 begin
 
     process (clock, reset) is
+-- The first stage delays the coordinates while the bank data arrives
+-- The next stages blend the four neighboring heights
+
         variable h00, h10, h01, h11 : unsigned(7 downto 0);
     begin
         if ( reset = '1' ) then
@@ -53,14 +57,12 @@ begin
             i1_ty <= (others => '0');  i1_valid <= '0';
             height <= (others => '0');  out_valid <= '0';
         elsif rising_edge(clock) then
-            -- D1
             d1_tx    <= tx;
             d1_ty    <= ty;
             d1_p0x   <= p0x;
             d1_p0y   <= p0y;
             d1_valid <= in_valid;
 
-            -- I1
             h00 := unsigned(bank_data(bank_of(d1_p0y,     d1_p0x)));
             h10 := unsigned(bank_data(bank_of(d1_p0y,     not d1_p0x)));
             h01 := unsigned(bank_data(bank_of(not d1_p0y, d1_p0x)));
@@ -70,7 +72,6 @@ begin
             i1_ty    <= d1_ty;
             i1_valid <= d1_valid;
 
-            -- I2
             height    <= std_logic_vector(lerp8(top, bot, i1_ty));
             out_valid <= i1_valid;
         end if;

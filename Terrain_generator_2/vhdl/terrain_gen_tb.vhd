@@ -5,10 +5,10 @@ use std.textio.all;
 use std.env.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This testbench simulates the terrain generator and its HDMI timing
--- It drives clocks, reset, switches, and key presses, then checks generated frames, seeds, timing, and pipeline behavior
---------------------------------------------------------------------------
+-- This testbench drives the terrain generator as if it were connected to the board
+-- It creates the clocks and video timing, presses the key, changes the switches, and checks the generated frames
+-- It also watches for timing problems and makes sure the engine finishes during blanking
+
 entity terrain_gen_tb is
     generic (
         GOLDEN_FILE : string := "golden/pixels.hex"    -- for SEED_A
@@ -18,9 +18,6 @@ end entity terrain_gen_tb;
 
 architecture behavioral of terrain_gen_tb is
 
-    ----------------------------------------------------------------------
-    -- Clocks and video timing (the board's values)
-    ----------------------------------------------------------------------
     constant ENGINE_PERIOD : time := 20 ns;          -- 50 MHz
     constant VIDEO_PERIOD  : time := 10 ns;          -- 100 MHz
     constant PIX_DIV       : natural := 4;           -- 25 MHz pixels
@@ -37,9 +34,6 @@ architecture behavioral of terrain_gen_tb is
     type char_file_t is file of character;
     type int_array_t is array (natural range <>) of integer;
 
-    ----------------------------------------------------------------------
-    -- DUT signals
-    ----------------------------------------------------------------------
     signal clk_engine   : std_logic := '0';
     signal clk_video    : std_logic := '0';
     signal reset_engine : std_logic := '1';
@@ -52,9 +46,6 @@ architecture behavioral of terrain_gen_tb is
     signal pixel_req    : std_logic := '0';
     signal pixel        : std_logic_vector(PIXEL_WIDTH - 1 downto 0);
 
-    ----------------------------------------------------------------------
-    -- Testbench bookkeeping
-    ----------------------------------------------------------------------
     signal running      : boolean := true;
     signal expect_seed  : natural := SEED_A;
     signal frame_count  : natural := 0;          -- frames checked so far
@@ -64,9 +55,6 @@ architecture behavioral of terrain_gen_tb is
     signal tear_errors  : natural := 0;          -- from the engine monitor
     signal tb_ctr       : natural := 0;          -- replica of the entropy counter
 
-    ----------------------------------------------------------------------
-    -- Reference model, integer arithmetic
-    ----------------------------------------------------------------------
     function floordiv (n, d : integer) return integer is
     begin
         if n >= 0 then
@@ -82,6 +70,8 @@ architecture behavioral of terrain_gen_tb is
     end function ilerp;
 
     function bilinear (g : int_array_t; n, hx, hy : natural) return integer is
+        -- The reference functions use ordinary integers instead of copying the RTL pipeline
+        -- Keeping the model separate makes the test more useful than checking the design against itself
         constant SP : natural := HM_SIZE / (n - 1);   -- grid spacing
         variable gx, gy, tx, ty, i, top, bot : integer;
     begin
@@ -138,7 +128,6 @@ architecture behavioral of terrain_gen_tb is
             st := st xor (st sll 5);
         end procedure prng_next;
     begin
-        -- PRNG and grids
         st := to_unsigned(seed, 32) xor x"9E3779B9";
         for i in 1 to WARMUP loop
             prng_next;
@@ -148,7 +137,6 @@ architecture behavioral of terrain_gen_tb is
         for i in g3'range loop prng_next; g3(i) := to_integer(st(31 downto 24)); end loop;
         for i in g4'range loop prng_next; g4(i) := to_integer(st(31 downto 24)); end loop;
 
-        -- Interpolate and combine
         for hy in 0 to HM_SIZE - 1 loop
             for hx in 0 to HM_SIZE - 1 loop
                 acc := bilinear(g1, GRID1_N, hx, hy) * WEIGHT1
@@ -162,10 +150,6 @@ architecture behavioral of terrain_gen_tb is
             end loop;
         end loop;
 
-        -- Render, smoothed.  The 8.8 fixed-point mapping is the spec (it
-        -- is what the Python model defines); the neighbour on the right /
-        -- below is CLAMPED to the edge here, where the RTL instead zeroes
-        -- its weight -- two different ways to the same answer
         for y in 0 to IMG_H - 1 loop
             v   := (y * CM_Y_MUL) / 2 ** CM_SHIFT;
             hy0 := v / 256;
@@ -185,18 +169,12 @@ architecture behavioral of terrain_gen_tb is
         end loop;
     end procedure model_frame;
 
-    ----------------------------------------------------------------------
-    -- Seven segment, as digit_display.vhd (active low "gfedcba")
-    ----------------------------------------------------------------------
     type seg_table_t is array (0 to 15) of std_logic_vector(6 downto 0);
     constant SEG : seg_table_t := (
         "1000000", "1111001", "0100100", "0110000", "0011001", "0010010",
         "0000010", "1111000", "0000000", "0010000", "0001000", "0000011",
         "1000110", "0100001", "0000110", "0001110");
 
-    ----------------------------------------------------------------------
-    -- BMP writer (as Lab 4)
-    ----------------------------------------------------------------------
     procedure put_le (file f : char_file_t; constant value : in natural;
                       constant byte_count : in positive) is
         variable t : natural := value;
@@ -254,16 +232,11 @@ architecture behavioral of terrain_gen_tb is
         return s;
     end function hex6;
 
-    ----------------------------------------------------------------------
-    -- Seed mix, written independently of terrain_pkg.seed_mix: integer
-    -- arithmetic for the placement, rotate and negate
-    ----------------------------------------------------------------------
     function model_mix (sw, ctr : natural) return natural is
         constant M : natural := 2 ** SEED_BITS;
         variable x : natural;
         variable u : unsigned(SEED_BITS - 1 downto 0);
     begin
-        -- SW in bits 23:14 and 9:0, XORed with the counter
         u := to_unsigned(ctr, SEED_BITS) xor
              to_unsigned(sw * 2 ** (SEED_BITS - SW_BITS) + sw, SEED_BITS);
         x := to_integer(u);
@@ -274,8 +247,6 @@ architecture behavioral of terrain_gen_tb is
         return to_integer(u);
     end function model_mix;
 
-    -- The seed as read back off HEX5..HEX0; -1 if a digit is not a
-    -- valid hex pattern
     impure function displayed_seed return integer is
         type digits_t is array (0 to 5) of std_logic_vector(6 downto 0);
         variable d : digits_t;
@@ -299,13 +270,12 @@ architecture behavioral of terrain_gen_tb is
     end function displayed_seed;
 
 begin
+-- The testbench below models the board clocks and connects the terrain core
+
 
     clk_engine <= not clk_engine after ENGINE_PERIOD / 2 when running;
     clk_video  <= not clk_video  after VIDEO_PERIOD  / 2 when running;
 
-    ----------------------------------------------------------------------
-    -- DUT
-    ----------------------------------------------------------------------
     dut : entity work.terrain_gen
         port map (
             clk_engine   => clk_engine,
@@ -326,13 +296,10 @@ begin
             pixel        => pixel
         );
 
-    ----------------------------------------------------------------------
-    -- Raster generator, pixel capture and frame check (video domain)
-    -- Mirrors hdmi.vhd: pix_ce on the last clock of each pixel period,
-    -- pixel_req = pix_ce and active, frame_sync = vertical blank, and the
-    -- pixel sampled on the edge where pixel_req is high
-    ----------------------------------------------------------------------
     raster : process (clk_video) is
+    -- This is a small model of the HDMI raster
+    -- It requests pixels at the same cadence as the real transmitter and stores each frame for comparison
+
         variable div      : natural := 0;
         variable h        : natural := 0;
         variable v        : natural := IMG_H;      -- start in vertical blank
@@ -353,13 +320,11 @@ begin
         if rising_edge(clk_video) and reset_video = '0' then
             new_frame_done := false;
 
-            -- Sample the pixel exactly as hdmi's transmit register does
             if ( pixel_req = '1' ) then
                 captured(cap_idx) := pixel;
                 cap_idx := cap_idx + 1;
             end if;
 
-            -- Advance the raster
             if ( div = PIX_DIV - 1 ) then
                 div := 0;
                 if ( h = H_TOTAL - 1 ) then
@@ -390,7 +355,6 @@ begin
                 frame_sync <= '0';
             end if;
 
-            -- A complete frame has been captured: check it
             if ( new_frame_done ) then
                 assert cap_idx = N_PIXELS
                     report "captured " & integer'image(cap_idx) & " pixels, expected "
@@ -420,7 +384,6 @@ begin
                      & " pixel mismatches against the reference model";
                 pixel_errors <= pixel_errors + errs;
 
-                -- Python golden file, frame 0 only
                 if ( frame_count = 0 and GOLDEN_FILE'length > 0 ) then
                     file_open(gstatus, gf, GOLDEN_FILE, read_mode);
                     if ( gstatus = open_ok ) then
@@ -462,11 +425,6 @@ begin
         end if;
     end process raster;
 
-    ----------------------------------------------------------------------
-    -- Replica of the DUT's free-running entropy counter: same reset, same
-    -- clock, so it holds the same value on every edge.  Lets the stimulus
-    -- predict the exact seed a press will produce
-    ----------------------------------------------------------------------
     tb_counter : process (clk_engine, reset_engine) is
     begin
         if ( reset_engine = '1' ) then
@@ -476,11 +434,9 @@ begin
         end if;
     end process tb_counter;
 
-    ----------------------------------------------------------------------
-    -- Engine monitor: count generations, time them, and make sure none
-    -- ever overlaps active video
-    ----------------------------------------------------------------------
     monitor : process (clk_engine) is
+    -- This monitor checks the important system-level promise that generation finishes during blanking
+
         variable busy_prev : std_logic := '0';
         variable t_start   : time;
     begin
@@ -501,18 +457,15 @@ begin
         end if;
     end process monitor;
 
-    ----------------------------------------------------------------------
-    -- Stimulus
-    ----------------------------------------------------------------------
     stimulus : process is
+    -- The stimulus covers reset, repeated key presses, switch changes, bounce, and an unchanged frame
+
 
         variable press_sw   : natural;     -- SW at the last press
         variable press_ctr  : natural;     -- tb_ctr at its last falling edge
         variable prev_seed  : natural;
         variable shown      : integer;
 
-        -- A press with contact bounce on both edges.  Every falling edge
-        -- re-captures the counter in the DUT, so the LAST one counts
         procedure press_key is
         begin
             press_sw := to_integer(unsigned(sw));
@@ -538,9 +491,6 @@ begin
             end if;
         end procedure check;
 
-        -- The press is seen by the DUT after its two-flop synchronizer, a
-        -- couple of clocks after the tb drove it; accept a small window
-        -- and report the offset that matched
         procedure check_press_seed (constant seed : in integer) is
             variable found : integer := -1;
         begin
@@ -561,7 +511,6 @@ begin
         reset_engine <= '0';
         reset_video  <= '0';
 
-        -- ---- frame 0: power-up terrain, from the switches alone ----
         wait until frame_sync = '0';                     -- active video begins
         shown := displayed_seed;
         expect_seed <= shown;
@@ -578,7 +527,6 @@ begin
         report "moving SW to " & hex6(SEED_B) & " after the press";
         sw <= std_logic_vector(to_unsigned(SEED_B, SW_BITS));
 
-        -- ---- frame 1: the same-switch press still made a new terrain ----
         wait until frame_count = 1;
         wait until frame_sync = '0';
         shown := displayed_seed;
@@ -595,7 +543,6 @@ begin
         report "moving SW to " & hex6(SEED_C) & " without pressing";
         sw <= std_logic_vector(to_unsigned(SEED_C, SW_BITS));
 
-        -- ---- frame 2: new switches + new press time ----
         wait until frame_count = 2;
         wait until frame_sync = '0';
         shown := displayed_seed;
@@ -605,7 +552,6 @@ begin
         check_press_seed(shown);
         prev_seed := shown;
 
-        -- ---- frame 3: no press, so nothing may change ----
         wait until frame_count = 3;
         wait until frame_sync = '0';
         check(gen_count = 3, "switch change without a press does nothing");

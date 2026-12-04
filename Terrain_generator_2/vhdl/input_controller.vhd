@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module handles the switches, KEY0, and terrain-generation requests
--- It synchronizes the inputs, captures the switch seed when KEY0 is pressed, and waits for a safe frame boundary before starting generation
--- It also keeps track of the current seed and engine status
---------------------------------------------------------------------------
+-- This module handles the switches, KEY0, and requests for a new terrain
+-- It synchronizes the inputs, remembers the selected seed, and waits for a safe frame boundary
+-- A short start pulse then tells the terrain engine to begin
+
 entity input_controller is
     port (
         clock       : in  std_logic;
@@ -38,8 +37,6 @@ architecture rtl of input_controller is
     signal pending   : std_logic;     -- a generation is armed
     signal reset_gen : std_logic;     -- the armed one is the power-up load
 
-    -- Keep the synchronizer pairs as plain registers: no retiming or
-    -- shift-register extraction through them
     attribute preserve : boolean;
     attribute preserve of sw_meta, sw_sync, key_meta, key_sync,
                           fs_meta, fs_sync : signal is true;
@@ -47,6 +44,9 @@ architecture rtl of input_controller is
 begin
 
     synchronize : process (clock, reset) is
+    -- The switches, key, and frame signal are external to this clock domain
+    -- Two registers give each input time to settle before the control logic uses it
+
     begin
         if ( reset = '1' ) then
             sw_meta  <= (others => '0');
@@ -67,6 +67,7 @@ begin
 
 
     entropy_counter : process (clock, reset) is
+    -- The free-running counter makes two presses with the same switch setting produce different seeds
     begin
         if ( reset = '1' ) then
             entropy <= (others => '0');
@@ -77,6 +78,9 @@ begin
 
 
     control : process (clock, reset) is
+    -- A switch change by itself does nothing
+    -- KEY0 captures the switch value, and the actual launch waits for vertical blanking so the display never sees a half-written terrain
+
         variable key_pressed  : boolean;
         variable vblank_start : boolean;
     begin
@@ -99,7 +103,6 @@ begin
 
             if ( vblank_start and pending = '1' and engine_busy = '0' ) then
                 if ( reset_gen = '1' ) then
-                    -- power-up: the switches alone, counter taken as 0
                     seed_reg <= seed_mix(sw_sync, (others => '0'));
                 else
                     seed_reg <= seed_mix(cap_sw, cap_ctr);
@@ -109,8 +112,6 @@ begin
                 start     <= '1';
             end if;
 
-            -- After the launch above, so a press on that very same clock
-            -- re-arms (last assignment wins) and runs next frame
             if ( key_pressed and reset_gen = '0' ) then
                 cap_sw  <= sw_sync;
                 cap_ctr <= entropy;

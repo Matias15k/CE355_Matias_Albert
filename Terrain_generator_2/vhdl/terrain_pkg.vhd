@@ -2,39 +2,27 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
---------------------------------------------------------------------------
--- This package contains shared terrain constants, types, and math functions
--- It defines the screen, grid, heightmap, color, and random-generator settings used by the other modules
--- It also provides interpolation, xorshift, and color-table helper functions
---------------------------------------------------------------------------
+-- This package keeps the terrain design's shared constants, types, and math in one place
+-- The other modules use it for grid sizes, fixed-point calculations, random numbers, and colors
+
 package terrain_pkg is
 
-    ----------------------------------------------------------------------
-    -- Screen -- same 640 x 480 @ 60 Hz as every other lab
-    ----------------------------------------------------------------------
     constant IMG_W       : natural := 640;
+    -- These values describe the video format used by the HDMI block
+
     constant IMG_H       : natural := 480;
     constant PIXEL_WIDTH : natural := 24;
 
-    ----------------------------------------------------------------------
-    -- Seed: SW_BITS of switches mixed with a free-running counter
-    -- captured at the key press, into a SEED_BITS seed shown on HEX5..0
-    -- (Unchanged from v1.)
-    ----------------------------------------------------------------------
     constant SW_BITS   : natural := 10;
     constant SEED_BITS : natural := 24;
 
-    ----------------------------------------------------------------------
-    -- PRNG (xorshift32).  (Unchanged from v1.)
-    ----------------------------------------------------------------------
     constant PRNG_SEED_MIX : unsigned(31 downto 0) := x"9E3779B9";
     constant WARMUP        : natural := 32;
 
-    ----------------------------------------------------------------------
-    -- Heightmap: HM_SIZE x HM_SIZE x 8 bit = 16,384 bytes, stored as four
-    -- 64 x 64 banks by (row parity, column parity).  See heightmap_bram
-    ----------------------------------------------------------------------
     constant HM_BITS        : natural := 7;
+    -- The heightmap uses seven address bits per coordinate
+    -- Four parity-based banks allow the video side to read four neighbors at once
+
     constant HM_SIZE        : natural := 2 ** HM_BITS;          -- 128
     constant HM_ADDR_BITS   : natural := 2 * HM_BITS;           -- 14
     constant HM_BANK_BITS   : natural := 2 * (HM_BITS - 1);     -- 12 per bank
@@ -42,56 +30,31 @@ package terrain_pkg is
     type bank_addr_t is array (0 to 3) of std_logic_vector(HM_BANK_BITS - 1 downto 0);
     type bank_data_t is array (0 to 3) of std_logic_vector(7 downto 0);
 
-    ----------------------------------------------------------------------
-    -- Grid RAMs.  (N - 1) must be a power of two that divides 128, so the
-    -- grid spacing on the heightmap is a power of two: 16, 8, 4, 2
-    ----------------------------------------------------------------------
     constant GRID1_N : natural := 9;      -- RAM1    81 B
     constant GRID2_N : natural := 17;     -- RAM2   289 B
     constant GRID3_N : natural := 33;     -- RAM3 1,089 B
     constant GRID4_N : natural := 65;     -- RAM4 4,225 B
 
-    ----------------------------------------------------------------------
-    -- Octave combiner.  Weights sum to 256, so the divide is ">> 8"
-    ----------------------------------------------------------------------
     constant WEIGHT1     : natural := 144;
+    -- These weights add up to 256, so the first combination step is just a right shift
     constant WEIGHT2     : natural := 64;
     constant WEIGHT3     : natural := 32;
     constant WEIGHT4     : natural := 16;
     constant STRETCH_NUM : natural := 7;
 
-    ----------------------------------------------------------------------
-    -- Coordinate mapper: screen pixel -> heightmap position, 8.8 fixed
-    -- point (integer part = cell, fraction = bilinear weight):
-    --     U = (x * 52429) >> 10  ~  x * 128/640 * 256
-    --     V = (y * 69906) >> 10  ~  y * 128/480 * 256
-    -- Both rounded UP from the exact 52428.8 and 69905.07, so the cell
-    -- index equals floor(exact) on every pixel (the Python model checks)
-    ----------------------------------------------------------------------
     constant CM_X_MUL : natural := 52429;
+    -- The coordinate constants turn screen pixels into 8.8 fixed-point heightmap positions
     constant CM_Y_MUL : natural := 69906;
     constant CM_SHIFT : natural := 10;
 
-    ----------------------------------------------------------------------
-    -- Run-ahead renderer (see coordinate_mapper)
-    --   RENDER_DEPTH  pixels allowed in flight + buffered ahead of the
-    --                 raster.  Pipeline latency must be <= 4*DEPTH - 2
-    --   RENDER_GUARD  video clocks to wait after vertical blank starts
-    --                 before trusting "engine not busy" -- longer than the
-    --                 engine takes to see the blank and raise busy
-    ----------------------------------------------------------------------
     constant RENDER_DEPTH : natural := 4;
     constant RENDER_GUARD : natural := 256;
 
-    ----------------------------------------------------------------------
-    -- Colour mapper biome bands, on the 8-bit height.  (Unchanged.)
-    ----------------------------------------------------------------------
     constant N_BANDS : natural := 7;
     type nat_array_t is array (natural range <>) of natural;
     type rgb_t is array (0 to 2) of natural;
     type rgb_array_t is array (natural range <>) of rgb_t;
 
-    --                                         deep  shallow beach grass forest rock snow
     constant BAND_START : nat_array_t(0 to N_BANDS - 1) := (0,   96,  118, 128, 165, 195, 225);
     constant BAND_LO    : rgb_array_t(0 to N_BANDS - 1) := (
         (  8,  24,  80),    -- deep water
@@ -112,12 +75,10 @@ package terrain_pkg is
 
     type color_rom_t is array (0 to 255) of std_logic_vector(PIXEL_WIDTH - 1 downto 0);
 
-    ----------------------------------------------------------------------
-    -- Functions
-    ----------------------------------------------------------------------
     function log2ceil (n : positive) return natural;
+    -- The helper functions below are shared by the generator, renderer, and testbench
 
-    -- log2 of the grid spacing on the heightmap: 4, 3, 2, 1 for 9..65
+
     function grid_step_bits (n : positive) return natural;
 
     function seed_mix (sw  : std_logic_vector(SW_BITS - 1 downto 0);
@@ -125,8 +86,8 @@ package terrain_pkg is
 
     function xorshift32 (s : unsigned(31 downto 0)) return unsigned;
 
-    -- a + floor((b - a) * t / 256).  Result always between a and b
     function lerp8 (a, b, t : unsigned(7 downto 0)) return unsigned;
+    -- lerp8 is the common fixed-point blend used throughout the design
 
     function build_color_rom return color_rom_t;
 
@@ -134,6 +95,8 @@ end package terrain_pkg;
 
 
 package body terrain_pkg is
+-- The function bodies below implement the shared terrain calculations
+
 
     function log2ceil (n : positive) return natural is
         variable r : natural := 0;

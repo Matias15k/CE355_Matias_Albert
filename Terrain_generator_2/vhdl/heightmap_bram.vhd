@@ -3,11 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module stores the finished 128 by 128 heightmap
--- The map is split into four banks so four neighboring values can be read in parallel
--- The write side uses the 50 MHz engine clock and the read side uses the 100 MHz video clock
---------------------------------------------------------------------------
+-- This memory holds the finished 128 by 128 heightmap
+-- Four banks let the video side read four neighboring cells in one clock
+-- The engine writes at 50 MHz while the renderer reads at 100 MHz
+
 entity heightmap_bram is
     port (
         wr_clock : in  std_logic;
@@ -23,7 +22,9 @@ end entity heightmap_bram;
 
 architecture rtl of heightmap_bram is
 
-    -- hy = wr_addr(13 downto 7), hx = wr_addr(6 downto 0)
+    -- The low address bits choose the bank and the remaining bits choose a location inside that bank
+    -- This layout guarantees that the four corners around a pixel land in four different banks
+
     signal wr_bank      : natural range 0 to 3;
     signal wr_bank_addr : std_logic_vector(HM_BANK_BITS - 1 downto 0);
 
@@ -35,6 +36,9 @@ begin
                   & wr_addr(HM_BITS - 1 downto 1);                     -- hx / 2
 
     banks : for b in 0 to 3 generate
+        -- Each generated bank has its own read process and uses the video clock
+        -- The write side only updates the bank selected by wr_bank
+
         type mem_t is array (0 to 2 ** HM_BANK_BITS - 1) of std_logic_vector(7 downto 0);
         signal mem : mem_t := (others => (others => '0'));
     begin

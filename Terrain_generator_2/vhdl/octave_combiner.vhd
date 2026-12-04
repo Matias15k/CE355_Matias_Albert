@@ -3,10 +3,9 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module combines the four smoothed terrain layers into one height value
--- It applies weights, increases contrast, clamps the result to 8 bits, and writes it to the heightmap
---------------------------------------------------------------------------
+-- This module combines the four smoothed terrain layers
+-- It applies their weights, stretches the contrast, and writes one final height value
+
 entity octave_combiner is
     port (
         clock    : in  std_logic;
@@ -24,8 +23,13 @@ end entity octave_combiner;
 
 
 architecture rtl of octave_combiner is
+    -- The four octaves describe the same terrain at different scales
+    -- The larger grids provide broad shapes while the smaller details add variation
 begin
     process (clock, reset) is
+    -- The weighted average is stretched around the midpoint to use more of the 8-bit height range
+    -- Values outside the legal range are clamped before they are written
+
         variable acc : unsigned(15 downto 0);
         variable h   : signed(10 downto 0);
         variable s   : signed(13 downto 0);

@@ -3,14 +3,12 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
---------------------------------------------------------------------------
--- This module connects the terrain generator and the video renderer
--- The engine side creates the heightmap while the video side reads it, smooths it, converts it to color, and sends pixels to HDMI
--- It also drives the six seven-segment displays with the current seed
---------------------------------------------------------------------------
+-- This module ties the terrain engine to the video renderer
+-- One side builds the heightmap while the other side reads it, smooths it, and turns it into pixels
+-- It also shows the current seed on the six seven-segment displays
+
 entity terrain_gen is
     port (
-        -- ---- engine domain ----
         clk_engine   : in  std_logic;
         reset_engine : in  std_logic;
         sw           : in  std_logic_vector(SW_BITS - 1 downto 0);
@@ -23,7 +21,6 @@ entity terrain_gen is
         hex5         : out std_logic_vector(6 downto 0);
         engine_busy  : out std_logic;
 
-        -- ---- video domain ----
         clk_video    : in  std_logic;
         reset_video  : in  std_logic;
         frame_sync   : in  std_logic;
@@ -56,13 +53,14 @@ architecture structural of terrain_gen is
     signal color_valid  : std_logic;
 
 begin
+-- This architecture connects the engine-side generator to the video-side renderer
+
 
     engine_busy <= busy;
+    -- The busy signal is also exposed to the video mapper so it knows when a new heightmap is ready
 
-    ----------------------------------------------------------------------
-    -- Engine domain
-    ----------------------------------------------------------------------
     u_input : entity work.input_controller
+        -- The input controller is the only block that decides when a new seed is accepted
         port map (
             clock       => clk_engine,
             reset       => reset_engine,
@@ -86,7 +84,6 @@ begin
             hm_wr_data => hm_wr_data
         );
 
-    -- The full 24-bit mixed seed on HEX5..HEX0, one hex digit each
     u_hex0 : entity work.digit_display
         port map (clock => clk_engine, reset => reset_engine,
                   din => seed(3 downto 0), dout => hex0);
@@ -106,10 +103,9 @@ begin
         port map (clock => clk_engine, reset => reset_engine,
                   din => seed(23 downto 20), dout => hex5);
 
-    ----------------------------------------------------------------------
-    -- The crossing
-    ----------------------------------------------------------------------
     u_heightmap : entity work.heightmap_bram
+        -- The heightmap is written by the 50 MHz engine and read by four video-side bank ports
+
         port map (
             wr_clock => clk_engine,
             wr_en    => hm_wr_en,
@@ -120,9 +116,6 @@ begin
             rd_data  => bank_data
         );
 
-    ----------------------------------------------------------------------
-    -- Video domain: run-ahead smoothed renderer
-    ----------------------------------------------------------------------
     u_coord : entity work.coordinate_mapper
         port map (
             clock       => clk_video,
@@ -164,6 +157,7 @@ begin
         );
 
     u_fifo : entity work.pixel_fifo
+        -- The FIFO decouples the renderer's pipeline from HDMI's pixel request timing
         port map (
             clock     => clk_video,
             reset     => reset_video,

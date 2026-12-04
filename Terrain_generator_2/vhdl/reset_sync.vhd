@@ -1,10 +1,9 @@
 library ieee;
 use ieee.std_logic_1164.all;
 
---------------------------------------------------------------------------
--- This module safely distributes reset into one clock domain
--- Reset is asserted immediately but released only on a clock edge
---------------------------------------------------------------------------
+-- This module makes reset safe for one clock domain
+-- Reset asserts immediately and is released on a clock edge
+
 entity reset_sync is
     port (
         clock     : in  std_logic;
@@ -15,10 +14,13 @@ end entity reset_sync;
 
 architecture rtl of reset_sync is
     signal r1, r2 : std_logic;
+    -- r1 catches the asynchronous reset release first
+    -- r2 is the clean reset signal used by the rest of the clock domain
     attribute preserve : boolean;
     attribute preserve of r1, r2 : signal is true;
 begin
     process (clock, reset_in) is
+
     begin
         if ( reset_in = '1' ) then
             r1 <= '1';
