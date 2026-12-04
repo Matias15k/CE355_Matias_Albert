@@ -4,21 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Interpolation sequencer.  Drives all four bilinear interpolators in
--- lock step across the 128 x 128 heightmap.
---
--- One 15-bit counter, read as   hy(6:0) & hx(6:0) & phase
---
--- Two clocks per heightmap cell, one per grid COLUMN; each grid RAM has
--- two read ports, so a column's top and bottom corner come together:
---     phase 0 -> (gx,   gy) and (gx,   gy+1)
---     phase 1 -> (gx+1, gy) and (gx+1, gy+1)
--- 16,384 x 2 = 32,768 clocks, 0.66 ms at 50 MHz -- inside the 1.44 ms
--- vertical blank with room to spare.
---
--- After the last cell, DRAIN extra clocks let the interpolator and
--- combiner pipelines finish their last heightmap write before busy
--- drops.
+-- This module walks through every cell in the 128 by 128 heightmap
+-- It generates the coordinates and read phases needed by the interpolators
+-- After the last cell, it waits long enough for the pipeline to finish
 --------------------------------------------------------------------------
 entity interp_sequencer is
     port (

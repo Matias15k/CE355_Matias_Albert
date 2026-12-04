@@ -4,16 +4,8 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Grid Init FSM.  Fills RAM1, RAM2, RAM3 with random bytes.
---
---   IDLE --start--> LOAD --> WARM (WARMUP steps) --> FILL1 (81)
---        --> FILL2 (289) --> FILL3 (1,089) --> FILL4 (4,225) --> DONE --> IDLE
---
--- One byte per clock, row major, RAM1 .. RAM4: the same order the Python
--- model draws them, so the grids match byte for byte.
--- 1 + 32 + 5,684 + 1 = 5,718 clocks, 114 us at 50 MHz.
---
--- grids_ready pulses in DONE; the interpolation sequencer starts on it.
+-- This state machine fills the terrain grids with values from the random number generator
+-- It loads the seed, warms up the generator, fills each grid in order, and reports when the grids are ready
 --------------------------------------------------------------------------
 entity grid_init_fsm is
     port (

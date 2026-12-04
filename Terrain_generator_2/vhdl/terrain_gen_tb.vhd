@@ -6,54 +6,8 @@ use std.env.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Testbench for the terrain generator 2 core (128 x 128, smoothed).
---
---     terrain_gen ==> image_0.bmp .. image_3.bmp
---
--- Like Lab 4, the testbench plays the part of hdmi itself: it generates
--- frame_sync and pixel_req with the real 800 x 525 raster timing at
--- PIX_DIV = 4 on a 100 MHz video clock, and samples `pixel` on the edge
--- pixel_req is high -- exactly what hdmi's transmit register does.  The
--- vertical blank is therefore its real length, which is the point: the
--- design depends on generation finishing inside it.
---
--- The raster starts at the top of a vertical blank so the first terrain
--- is generated straight away instead of after a wasted frame.
---
--- WHAT IS CHECKED, AUTOMATICALLY
---
---   1. Every pixel of every frame, against a reference model written
---      here in plain integer arithmetic (a different code path from the
---      RTL: an integer floor-lerp instead of lerp8, a flat heightmap
---      instead of four banks, clamped edges instead of zeroed weights,
---      no colour ROM, no run-ahead pipeline).
---   2. Optionally, frame 0 against the Python model's golden file:
---          cd sim
---          python ../model/terrain_model_128.py --sw 0x2A5 --dump-dir golden
---      If golden/pixels.hex is not there, this check is skipped (noted).
---   3. The engine is never busy during active video (no tearing).
---   4. The right number of generations: every key press makes a new
---      terrain, even with unchanged switches; a switch change WITHOUT a
---      press does nothing.
---   5. Key bounce: every press is simulated with contact bounce.
---   6. The seed, READ BACK OFF HEX5..HEX0, is exactly
---      mix(SW at the press, entropy counter at the last bounce).  The tb
---      keeps a replica of the counter to predict it, and its own
---      integer version of the mix.  Every frame is then checked against
---      the reference model drawn from that displayed seed -- which also
---      proves the display alone is enough to reproduce a map.
---   7. Power-up: the seed is mix(SW, 0), i.e. reproducible.
---
--- SCENARIO
---
---   reset, SW = 0x2A5         -> generation 1 in vblank 0: mix(0x2A5, 0)
---   frame 0: press KEY0, SW still 0x2A5; then SW -> 0x155, no press
---   frame 1: new seed (same SW, new press time).  Press KEY0 (SW 0x155),
---            then SW -> 0x3FF, no press
---   frame 2: new seed from 0x155
---   frame 3: unchanged -- the last switch move had no press
---
--- RUNTIME: four full frames, about 7 million video clocks.
+-- This testbench simulates the terrain generator and its HDMI timing
+-- It drives clocks, reset, switches, and key presses, then checks generated frames, seeds, timing, and pipeline behavior
 --------------------------------------------------------------------------
 entity terrain_gen_tb is
     generic (
@@ -211,7 +165,7 @@ architecture behavioral of terrain_gen_tb is
         -- Render, smoothed.  The 8.8 fixed-point mapping is the spec (it
         -- is what the Python model defines); the neighbour on the right /
         -- below is CLAMPED to the edge here, where the RTL instead zeroes
-        -- its weight -- two different ways to the same answer.
+        -- its weight -- two different ways to the same answer
         for y in 0 to IMG_H - 1 loop
             v   := (y * CM_Y_MUL) / 2 ** CM_SHIFT;
             hy0 := v / 256;
@@ -302,7 +256,7 @@ architecture behavioral of terrain_gen_tb is
 
     ----------------------------------------------------------------------
     -- Seed mix, written independently of terrain_pkg.seed_mix: integer
-    -- arithmetic for the placement, rotate and negate.
+    -- arithmetic for the placement, rotate and negate
     ----------------------------------------------------------------------
     function model_mix (sw, ctr : natural) return natural is
         constant M : natural := 2 ** SEED_BITS;
@@ -321,7 +275,7 @@ architecture behavioral of terrain_gen_tb is
     end function model_mix;
 
     -- The seed as read back off HEX5..HEX0; -1 if a digit is not a
-    -- valid hex pattern.
+    -- valid hex pattern
     impure function displayed_seed return integer is
         type digits_t is array (0 to 5) of std_logic_vector(6 downto 0);
         variable d : digits_t;
@@ -373,10 +327,10 @@ begin
         );
 
     ----------------------------------------------------------------------
-    -- Raster generator, pixel capture and frame check (video domain).
+    -- Raster generator, pixel capture and frame check (video domain)
     -- Mirrors hdmi.vhd: pix_ce on the last clock of each pixel period,
     -- pixel_req = pix_ce and active, frame_sync = vertical blank, and the
-    -- pixel sampled on the edge where pixel_req is high.
+    -- pixel sampled on the edge where pixel_req is high
     ----------------------------------------------------------------------
     raster : process (clk_video) is
         variable div      : natural := 0;
@@ -399,13 +353,13 @@ begin
         if rising_edge(clk_video) and reset_video = '0' then
             new_frame_done := false;
 
-            -- Sample the pixel exactly as hdmi's transmit register does.
+            -- Sample the pixel exactly as hdmi's transmit register does
             if ( pixel_req = '1' ) then
                 captured(cap_idx) := pixel;
                 cap_idx := cap_idx + 1;
             end if;
 
-            -- Advance the raster.
+            -- Advance the raster
             if ( div = PIX_DIV - 1 ) then
                 div := 0;
                 if ( h = H_TOTAL - 1 ) then
@@ -436,7 +390,7 @@ begin
                 frame_sync <= '0';
             end if;
 
-            -- A complete frame has been captured: check it.
+            -- A complete frame has been captured: check it
             if ( new_frame_done ) then
                 assert cap_idx = N_PIXELS
                     report "captured " & integer'image(cap_idx) & " pixels, expected "
@@ -511,7 +465,7 @@ begin
     ----------------------------------------------------------------------
     -- Replica of the DUT's free-running entropy counter: same reset, same
     -- clock, so it holds the same value on every edge.  Lets the stimulus
-    -- predict the exact seed a press will produce.
+    -- predict the exact seed a press will produce
     ----------------------------------------------------------------------
     tb_counter : process (clk_engine, reset_engine) is
     begin
@@ -524,7 +478,7 @@ begin
 
     ----------------------------------------------------------------------
     -- Engine monitor: count generations, time them, and make sure none
-    -- ever overlaps active video.
+    -- ever overlaps active video
     ----------------------------------------------------------------------
     monitor : process (clk_engine) is
         variable busy_prev : std_logic := '0';
@@ -558,7 +512,7 @@ begin
         variable shown      : integer;
 
         -- A press with contact bounce on both edges.  Every falling edge
-        -- re-captures the counter in the DUT, so the LAST one counts.
+        -- re-captures the counter in the DUT, so the LAST one counts
         procedure press_key is
         begin
             press_sw := to_integer(unsigned(sw));
@@ -586,7 +540,7 @@ begin
 
         -- The press is seen by the DUT after its two-flop synchronizer, a
         -- couple of clocks after the tb drove it; accept a small window
-        -- and report the offset that matched.
+        -- and report the offset that matched
         procedure check_press_seed (constant seed : in integer) is
             variable found : integer := -1;
         begin

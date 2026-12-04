@@ -4,32 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Terrain Generation Engine.  50 MHz.  STRUCTURAL ONLY.
---
---               seed, start
---                    |
---    +------+   +----v----------+  wr_*   +------+ rd x2 +---------------+
---    | PRNG |<->| grid_init_fsm |-------->| RAM1 |------>| bilinear N=9  |--+ o1
---    +------+   +-------+-------+    |    +------+       +---------------+  |
---                       |            +--->| RAM2 |------>| bilinear N=17 |--+ o2
---                       | grids_     |    +------+       +---------------+  |
---                       | ready      +--->| RAM3 |------>| bilinear N=33 |--+ o3
---                       |            |    +------+       +---------------+  |
---                       |            +--->| RAM4 |------>| bilinear N=65 |--+ o4
---                       v                 +------+       +-------^-------+  |
---               +------------------+   hx, hy, phase, valid      |          v
---               | interp_sequencer |-----------------------------+  +----------------+
---               +------------------+                                | octave_combiner|
---                                                                   +-------+--------+
---                                                       hm_wr_en/addr/data  |
---                                                                           v
---                                                       (heightmap banks, in terrain_gen)
---
--- Timeline after start, at 50 MHz:
---     grid fill     5,718 clocks    114 us
---     interpolate  32,768 clocks    655 us   (2 clocks per cell)
---     drain             9 clocks
---     total        ~38,500 clocks   770 us   (vertical blank is 1,440 us)
+-- This module generates the terrain heightmap at 50 MHz
+-- It creates four random grids, interpolates them in parallel, combines the results, and writes the finished map
+-- It reports when generation is in progress
 --------------------------------------------------------------------------
 entity terrain_engine is
     port (
@@ -156,7 +133,7 @@ begin
         );
 
     -- All four pipelines are identical, so interp1's address and valid
-    -- speak for all of them; the others' copies are trimmed by synthesis.
+    -- speak for all of them; the others' copies are trimmed by synthesis
     u_interp1 : entity work.bilinear_interp
         generic map (N => GRID1_N)
         port map (clock => clock, reset => reset,

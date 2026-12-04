@@ -4,44 +4,8 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Terrain generator: board top level (DE25-Standard).  STRUCTURAL ONLY.
---
---                         +--------------- terrain_gen ----------------+
---   sw(9:0) ------------->|                                            |--> hex5..hex0
---   key0_n -------------->|  input_controller, terrain_engine,         |
---                         |  heightmap_bram, coordinate_mapper,        |
---                         |  color_mapper, digit_display x3            |
---                         +--^--------------^-----------------+--------+
---                            | clk_engine   | clk_video       | pixel  ^ frame_sync,
---                            | 50 MHz       | 100 MHz         v        | pixel_req
---   clk_50 --> +-------------+--------------+-+         +-------------+------+
---              |         TERRAIN_PLL          |         |       hdmi         |--> hdmi_tx_*
---              |  outclk_0 50 MHz  (engine)   |         |  640x480 @ 60 Hz   |<-> hdmi_i2c_*
---              |  outclk_1 100 MHz (video)    |-------->|  PIX_DIV = 4       |
---              +--------------+---------------+         +--------------------+
---                             | locked
---   reset_n --> not --> or -->+--> reset_sync x2 --> reset_engine, reset_video
---
--- CLOCKS -- AND WHY THE VIDEO SIDE IS 100 MHz, NOT 25
---
--- hdmi.vhd has no separate pixel clock: it divides its input clock by
--- PIX_DIV and uses that as a clock ENABLE (25 MHz here), and it needs
--- `pixel` valid on the very edge it raises pixel_req.  The smoothed
--- rendering path is six clocks deep, so v2 computes pixels AHEAD of the
--- raster into a small FIFO (see coordinate_mapper).  The faster video
--- clock is what lets that pipeline stay ahead: at PIX_DIV = 4 a pixel is
--- consumed every 4 clocks, and a 4-deep run-ahead covers up to 14 clocks
--- of latency.  It also gives the 4 heightmap banks a whole clock per read.
---
--- The terrain engine keeps the 50 MHz of the architecture diagram.  Both
--- come from the same PLL.  The design does not rely on that -- every
--- crossing is synchronized -- but it does mean the two clocks start
--- together when the PLL locks.
---
--- RESET
---
--- Held while the button is down OR the PLL is not locked, then released
--- separately, and synchronously, in each domain.
+-- This is the board-level top module for the terrain generator
+-- It creates the engine and video clocks, synchronizes reset, connects the terrain core, and connects the HDMI transmitter
 --------------------------------------------------------------------------
 entity terrain_gen_system is
     port (
@@ -77,7 +41,7 @@ architecture structural of terrain_gen_system is
     constant PIX_DIV         : natural := 4;          -- 100 MHz / 4 = 25 MHz
 
     ----------------------------------------------------------------------
-    -- PLL: Quartus IP (syn/TERRAIN_PLL.ip), 50 MHz in.
+    -- PLL: Quartus IP (syn/TERRAIN_PLL.ip), 50 MHz in
     ----------------------------------------------------------------------
     component TERRAIN_PLL is
         port (

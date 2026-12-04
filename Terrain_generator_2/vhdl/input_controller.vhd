@@ -4,42 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Input controller.  Engine clock domain (50 MHz).
---
--- Decides WHEN a new terrain is generated and WITH WHAT SEED.
---
---   * A 24-bit counter runs freely on the 50 MHz clock, wrapping every
---     0.34 s.  It is the entropy source: nobody can time a key press to
---     20 ns, so the value it holds when KEY0 goes down is random.
---   * KEY0 pressed: the switches and the counter are captured.  Every
---     press arms a generation -- even with the switches unchanged, the
---     counter makes it a new seed.
---   * After reset: a generation is armed with counter = 0, so the seed
---     depends on the switches alone.  Power-up is reproducible: the same
---     switches always come up on the same map.
---   * An armed generation starts on the next RISING edge of frame_sync,
---     i.e. the start of vertical blanking, and only then is the mix
---     computed and the seed register (and display) updated.  Generation
---     takes ~360 us and blanking lasts 1.44 ms, so the heightmap is
---     rewritten entirely while nothing is drawn -- no tearing.
---
---     seed = seed_mix(sw, counter)        see terrain_pkg:
---            xor -> rotate -> negate -> xorshift, all bijections
---
--- WHY THERE IS NO DEBOUNCER
---
--- A bouncing key produces several falling edges within a few
--- milliseconds.  Each one re-captures the switches and the counter; the
--- generation itself only happens at the next frame boundary, so the last
--- bounce before it simply wins.  The bounce even adds a little entropy.
---
--- CLOCK DOMAIN CROSSINGS
---
--- sw and key0_n come from the board and frame_sync from the 100 MHz video
--- domain.  All three go through two flip-flops before they are used.
--- The switches are 10 independent bits, which is safe here because they
--- are human-speed: they are only ever captured on a key press, long after
--- they stopped moving.
+-- This module handles the switches, KEY0, and terrain-generation requests
+-- It synchronizes the inputs, captures the switch seed when KEY0 is pressed, and waits for a safe frame boundary before starting generation
+-- It also keeps track of the current seed and engine status
 --------------------------------------------------------------------------
 entity input_controller is
     port (
@@ -72,7 +39,7 @@ architecture rtl of input_controller is
     signal reset_gen : std_logic;     -- the armed one is the power-up load
 
     -- Keep the synchronizer pairs as plain registers: no retiming or
-    -- shift-register extraction through them.
+    -- shift-register extraction through them
     attribute preserve : boolean;
     attribute preserve of sw_meta, sw_sync, key_meta, key_sync,
                           fs_meta, fs_sync : signal is true;
@@ -143,7 +110,7 @@ begin
             end if;
 
             -- After the launch above, so a press on that very same clock
-            -- re-arms (last assignment wins) and runs next frame.
+            -- re-arms (last assignment wins) and runs next frame
             if ( key_pressed and reset_gen = '0' ) then
                 cap_sw  <= sw_sync;
                 cap_ctr <= entropy;

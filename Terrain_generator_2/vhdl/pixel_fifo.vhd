@@ -4,21 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Pixel FIFO.  Video clock (100 MHz).  NEW in v2.
---
--- Holds finished pixels between the run-ahead pipeline and hdmi.
---
---   write   when the colour mapper has a pixel (wr_en)
---   read    on pixel_req: hdmi latches `pixel` (the head) on that edge,
---           and the head moves on to the next one
---   flush   held clear while the coordinate mapper is waiting to prime
---
--- `pixel` comes straight from the head register, so it is valid the whole
--- time it sits at the head -- no read latency for hdmi to worry about.
---
--- In steady state at most RENDER_DEPTH (4) entries are ever in use; the
--- depth of 8 is headroom for the one frame after reset, before the first
--- vertical blank has primed anything (that frame shows nothing yet).
+-- This module temporarily stores finished video pixels
+-- It lets the terrain renderer calculate pixels ahead of the HDMI raster and releases them in display order
+-- The FIFO also tracks whether it is full or empty
 --------------------------------------------------------------------------
 entity pixel_fifo is
     port (

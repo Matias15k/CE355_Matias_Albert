@@ -3,28 +3,9 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 --------------------------------------------------------------------------
--- Terrain generator 2 (128 x 128, smoothed): shared constants and
--- arithmetic.
---
--- Every number here has a twin in model/terrain_model_128.py (or, for the
--- seed and colours, in model/terrain_model.py, which it imports).  Change
--- one, change the other, or the testbench's golden-file check will fail.
---
--- WHAT CHANGED FROM TERRAIN GENERATOR 1
---
---                         v1 (64 x 64)            v2 (this)
---   heightmap             64 x 64, 1 bank         128 x 128, 4 banks
---   grid RAMs             9, 17, 33               9, 17, 33, 65 (2 read ports)
---   octave weights        160, 64, 32             144, 64, 32, 16
---   clocks per cell       4                       2
---   display               nearest cell            bilinear between cells,
---                                                 computed ahead of the raster
---
--- FIXED POINT CONVENTIONS
---
--- Heights, grid values and colour channels are 8-bit unsigned.
--- Interpolation fractions are 8-bit too: t = 0..255 means 0 .. 255/256.
--- lerp8 is the single interpolation primitive used everywhere.
+-- This package contains shared terrain constants, types, and math functions
+-- It defines the screen, grid, heightmap, color, and random-generator settings used by the other modules
+-- It also provides interpolation, xorshift, and color-table helper functions
 --------------------------------------------------------------------------
 package terrain_pkg is
 
@@ -37,7 +18,7 @@ package terrain_pkg is
 
     ----------------------------------------------------------------------
     -- Seed: SW_BITS of switches mixed with a free-running counter
-    -- captured at the key press, into a SEED_BITS seed shown on HEX5..0.
+    -- captured at the key press, into a SEED_BITS seed shown on HEX5..0
     -- (Unchanged from v1.)
     ----------------------------------------------------------------------
     constant SW_BITS   : natural := 10;
@@ -51,7 +32,7 @@ package terrain_pkg is
 
     ----------------------------------------------------------------------
     -- Heightmap: HM_SIZE x HM_SIZE x 8 bit = 16,384 bytes, stored as four
-    -- 64 x 64 banks by (row parity, column parity).  See heightmap_bram.
+    -- 64 x 64 banks by (row parity, column parity).  See heightmap_bram
     ----------------------------------------------------------------------
     constant HM_BITS        : natural := 7;
     constant HM_SIZE        : natural := 2 ** HM_BITS;          -- 128
@@ -63,7 +44,7 @@ package terrain_pkg is
 
     ----------------------------------------------------------------------
     -- Grid RAMs.  (N - 1) must be a power of two that divides 128, so the
-    -- grid spacing on the heightmap is a power of two: 16, 8, 4, 2.
+    -- grid spacing on the heightmap is a power of two: 16, 8, 4, 2
     ----------------------------------------------------------------------
     constant GRID1_N : natural := 9;      -- RAM1    81 B
     constant GRID2_N : natural := 17;     -- RAM2   289 B
@@ -71,7 +52,7 @@ package terrain_pkg is
     constant GRID4_N : natural := 65;     -- RAM4 4,225 B
 
     ----------------------------------------------------------------------
-    -- Octave combiner.  Weights sum to 256, so the divide is ">> 8".
+    -- Octave combiner.  Weights sum to 256, so the divide is ">> 8"
     ----------------------------------------------------------------------
     constant WEIGHT1     : natural := 144;
     constant WEIGHT2     : natural := 64;
@@ -85,19 +66,19 @@ package terrain_pkg is
     --     U = (x * 52429) >> 10  ~  x * 128/640 * 256
     --     V = (y * 69906) >> 10  ~  y * 128/480 * 256
     -- Both rounded UP from the exact 52428.8 and 69905.07, so the cell
-    -- index equals floor(exact) on every pixel (the Python model checks).
+    -- index equals floor(exact) on every pixel (the Python model checks)
     ----------------------------------------------------------------------
     constant CM_X_MUL : natural := 52429;
     constant CM_Y_MUL : natural := 69906;
     constant CM_SHIFT : natural := 10;
 
     ----------------------------------------------------------------------
-    -- Run-ahead renderer (see coordinate_mapper).
+    -- Run-ahead renderer (see coordinate_mapper)
     --   RENDER_DEPTH  pixels allowed in flight + buffered ahead of the
-    --                 raster.  Pipeline latency must be <= 4*DEPTH - 2.
+    --                 raster.  Pipeline latency must be <= 4*DEPTH - 2
     --   RENDER_GUARD  video clocks to wait after vertical blank starts
     --                 before trusting "engine not busy" -- longer than the
-    --                 engine takes to see the blank and raise busy.
+    --                 engine takes to see the blank and raise busy
     ----------------------------------------------------------------------
     constant RENDER_DEPTH : natural := 4;
     constant RENDER_GUARD : natural := 256;
@@ -136,7 +117,7 @@ package terrain_pkg is
     ----------------------------------------------------------------------
     function log2ceil (n : positive) return natural;
 
-    -- log2 of the grid spacing on the heightmap: 4, 3, 2, 1 for 9..65.
+    -- log2 of the grid spacing on the heightmap: 4, 3, 2, 1 for 9..65
     function grid_step_bits (n : positive) return natural;
 
     function seed_mix (sw  : std_logic_vector(SW_BITS - 1 downto 0);
@@ -144,7 +125,7 @@ package terrain_pkg is
 
     function xorshift32 (s : unsigned(31 downto 0)) return unsigned;
 
-    -- a + floor((b - a) * t / 256).  Result always between a and b.
+    -- a + floor((b - a) * t / 256).  Result always between a and b
     function lerp8 (a, b, t : unsigned(7 downto 0)) return unsigned;
 
     function build_color_rom return color_rom_t;

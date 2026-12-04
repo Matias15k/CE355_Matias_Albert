@@ -4,34 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Terrain generator 2 core: 128 x 128, smoothed.  Two clock domains.
--- STRUCTURAL ONLY.
---
---  ===== engine domain, 50 MHz =====  |  =========== video domain, 100 MHz ===========
---                                     |
---  sw, key0_n                         |   frame_sync, pixel_req (from hdmi)
---      |                              |        |
---  +---v--------------+ seed +------+ |  +-----v-------------+ 4 addresses
---  | input_controller |----->|digit | |  | coordinate_mapper |---------+
---  +--+---------^-----+      |disp  | |  | run-ahead issue,  |         |
---     | seed,   | busy       | x6   | |  | 8.8 map, banking  |         v
---     | start   |            +--+---+ |  +--+----------+-----+  +------------------+
---  +--v---------+----+          |     |     | tx,ty,   | flush  | heightmap_bram   |
---  |  terrain_engine |  hex5..hex0    |     | parity   |        | 4 banks 64x64    |
---  +--------+--------+                |     v          |        | wr 50 / rd 100   |
---           | hm_wr_*  ---------------+--------------------------->                |
---           |                         |  +----------------+     +--------+---------+
---      busy +------------------------>|  | display_interp |<--- 4 heights
---                       (2FF)         |  +-------+--------+
---                                     |          | height
---                                     |  +-------v------+   +------------+
---                                     |  | color_mapper |-->| pixel_fifo |--> pixel (to hdmi)
---                                     |  +--------------+   +------------+
---
--- Crossings between the domains:
---   frame_sync    video -> engine, two flops (input_controller)
---   engine_busy   engine -> video, two flops (coordinate_mapper)
---   the heightmap through the dual-clock banks
+-- This module connects the terrain generator and the video renderer
+-- The engine side creates the heightmap while the video side reads it, smooths it, converts it to color, and sends pixels to HDMI
+-- It also drives the six seven-segment displays with the current seed
 --------------------------------------------------------------------------
 entity terrain_gen is
     port (
@@ -111,7 +86,7 @@ begin
             hm_wr_data => hm_wr_data
         );
 
-    -- The full 24-bit mixed seed on HEX5..HEX0, one hex digit each.
+    -- The full 24-bit mixed seed on HEX5..HEX0, one hex digit each
     u_hex0 : entity work.digit_display
         port map (clock => clk_engine, reset => reset_engine,
                   din => seed(3 downto 0), dout => hex0);

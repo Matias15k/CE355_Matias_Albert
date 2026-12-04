@@ -4,14 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Colour mapper.  Video clock domain (100 MHz).
---
--- Height (8 bit) in, 24-bit RGB out, through a 256-entry ROM computed at
--- elaboration time by build_color_rom (terrain_pkg) from the biome band
--- table.  Retune the colours by editing the table.
---
--- v2: carries a valid bit alongside, for the run-ahead pipeline.
--- Registered output: one clock of latency.
+-- This module turns an 8-bit terrain height into a 24-bit RGB color
+-- A lookup table assigns colors for water, beach, grass, forest, rock, and snow
+-- The output is registered for the video pipeline
 --------------------------------------------------------------------------
 entity color_mapper is
     port (

@@ -4,13 +4,8 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Octave combiner.  Four octaves in, one heightmap write out.
---
---     h  = (o1*144 + o2*64 + o3*32 + o4*16) >> 8      weights sum to 256
---     h' = clamp(128 + ((h - 128) * 7 >> 2), 0, 255)   contrast stretch
---
--- All constant multiplies (144 = 128 + 16; the rest are shifts).  One
--- register stage.
+-- This module combines the four smoothed terrain layers into one height value
+-- It applies weights, increases contrast, clamps the result to 8 bits, and writes it to the heightmap
 --------------------------------------------------------------------------
 entity octave_combiner is
     port (

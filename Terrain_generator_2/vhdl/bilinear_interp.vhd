@@ -4,28 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Bilinear interpolator: one octave.  Instantiated four times, once per
--- grid RAM, with N = 9, 17, 33, 65.
---
--- The grid is stretched over the 128 x 128 heightmap.  Grid spacing is
--- 128 / (N - 1) = 2^SB cells (SB = 4, 3, 2, 1), so for cell (hx, hy):
---
---     gx = hx >> SB              tx = (hx mod 2^SB) << (8 - SB)
---     gy = hy >> SB              ty = (hy mod 2^SB) << (8 - SB)
---
---     top   = lerp(v00, v10, tx)
---     bot   = lerp(v01, v11, tx)
---     value = lerp(top, bot, ty)
---
--- PIPELINE (all four instances identical, so their outputs line up):
---
---   S0  two RAM addresses from (hx, hy, phase)   -> RAM registers reads
---   S1  phase 0: v00, v01 arrive   phase 1: v10, v11 arrive
---   S2  top, bot                   (two lerps in parallel)
---   S3  value = lerp(top, bot)     -> out_valid
---
--- The next cell's phase-0 corners overwrite v00/v01 on the same edge S2
--- registers top/bot from their old values, so cells stream back to back.
+-- This module smoothly blends nearby grid values to estimate terrain height
+-- It reads the four corners around each heightmap cell and uses a small pipeline to calculate the blended result
+-- Several copies run in parallel for different terrain detail levels
 --------------------------------------------------------------------------
 entity bilinear_interp is
     generic (

@@ -4,18 +4,8 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- PRNG: 32-bit xorshift (Marsaglia, shifts 13 / 17 / 5).
---
--- Period 2^32 - 1, three XOR-shift levels of logic, no multipliers.
---
---   load   state <= seed xor PRNG_SEED_MIX   (24-bit seed: top byte is
---          always 0x9E, so the state can never be zero)
---   step   state <= xorshift32(state)
---
--- rand_byte is the top byte of the state AFTER the next step, available
--- combinationally.  So in the cycle that steps, rand_byte is already the
--- value that step produces, and the grid FSM can write it to RAM in the
--- same cycle: one random byte per clock.
+-- This module generates repeatable pseudo-random values from a seed
+-- It uses a 32-bit xorshift algorithm and provides one random byte for grid initialization
 --------------------------------------------------------------------------
 entity prng_xorshift32 is
     port (

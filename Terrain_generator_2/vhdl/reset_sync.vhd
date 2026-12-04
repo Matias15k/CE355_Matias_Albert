@@ -2,11 +2,8 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 --------------------------------------------------------------------------
--- Reset synchronizer: asynchronous assert, synchronous release.
---
--- There are two clock domains, and each needs its reset to let go on one
--- of ITS edges -- otherwise half the flops in a domain can leave reset a
--- cycle before the other half.  One of these per domain.
+-- This module safely distributes reset into one clock domain
+-- Reset is asserted immediately but released only on a clock edge
 --------------------------------------------------------------------------
 entity reset_sync is
     port (

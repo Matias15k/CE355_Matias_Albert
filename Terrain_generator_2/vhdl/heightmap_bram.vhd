@@ -4,30 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Heightmap BRAM: 128 x 128 x 8 bit as FOUR 64 x 64 banks, DUAL CLOCK.
---
---     write port   wr_clock = 50 MHz engine clock   one cell per write
---     read ports   rd_clock = 100 MHz video clock   four cells per clock
---
--- WHY FOUR BANKS
---
--- Smoothing the display needs the four cells around a screen pixel --
--- (hx, hy), (hx+1, hy), (hx, hy+1), (hx+1, hy+1) -- every pixel.  Bank
--- the map by (row parity, column parity):
---
---     bank = 2 * (hy mod 2) + (hx mod 2)      address = (hy / 2, hx / 2)
---
--- Two horizontally adjacent cells always differ in column parity and two
--- vertically adjacent cells in row parity, so the four neighbours are
--- ALWAYS in four different banks: one read port each, all in one clock,
--- no conflicts.  Total storage is the same 16 KB as one big RAM.
---
--- The caller (coordinate_mapper) works out which bank holds which corner
--- and gives each bank its own read address.
---
--- This RAM is the clock domain crossing, as in v1.  The engine only
--- writes during vertical blanking, and the renderer only reads it once
--- the engine has finished, so a cell is never read while being written.
+-- This module stores the finished 128 by 128 heightmap
+-- The map is split into four banks so four neighboring values can be read in parallel
+-- The write side uses the 50 MHz engine clock and the read side uses the 100 MHz video clock
 --------------------------------------------------------------------------
 entity heightmap_bram is
     port (

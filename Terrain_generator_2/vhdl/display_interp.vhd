@@ -4,26 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Display interpolation.  Video clock (100 MHz).  NEW in v2.
---
--- Bilinear smoothing of the heightmap onto the screen: instead of
--- painting each 5 x 3.75-pixel cell one flat colour, blend the four cells
--- around the pixel by how close it is to each:
---
---     top = lerp(h00, h10, tx)
---     bot = lerp(h01, h11, tx)
---     h   = lerp(top, bot, ty)
---
--- The four heights arrive together, one per heightmap bank.  Which bank
--- holds which corner depends on the parity of the pixel's cell:
---
---     corner (dx, dy) is in bank  2 * (p0y xor dy) + (p0x xor dx)
---
--- PIPELINE
---   D1   delay tx, ty, parity, valid one clock, to line up with the bank
---        outputs (the banks register their reads)
---   I1   route the four corners; top, bot
---   I2   h
+-- This module smooths the heightmap while it is being displayed
+-- It reads four nearby height values and blends them according to the pixel position
+-- Its output is a height value for the color mapper
 --------------------------------------------------------------------------
 entity display_interp is
     port (

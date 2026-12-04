@@ -4,48 +4,9 @@ use ieee.numeric_std.all;
 use work.terrain_pkg.all;
 
 --------------------------------------------------------------------------
--- Coordinate mapper, with the run-ahead control.  Video clock (100 MHz).
---
--- WHY RUN AHEAD
---
--- hdmi needs `pixel` valid on the very edge it raises pixel_req, and asks
--- again PIX_DIV = 4 clocks later.  The smoothed pixel takes six clocks to
--- compute (map, bank read, route + x-lerp, y-lerp, colour, buffer), so it
--- cannot be started when it is asked for.  Instead this block ISSUES
--- pixels into the pipeline ahead of the raster, and pixel_fifo holds the
--- finished ones until hdmi takes them:
---
---     issued - consumed <= RENDER_DEPTH (4)
---
--- Each pixel_req consumes one and frees a slot, the next pixel is issued
--- the clock after, and it is ready 6 clocks later -- long before it is
--- asked for 4 x 4 = 16 clocks later.  (Latency must be <= 4*DEPTH - 2.)
---
--- PRIMING, AND WHY IT WAITS FOR THE ENGINE
---
--- The first RENDER_DEPTH pixels of a frame have to be computed during
--- vertical blanking -- the first pixel_req comes 4 clocks after blanking
--- ends.  But blanking is also when the engine rewrites the heightmap, so
--- pixels computed too early would show the OLD terrain.  So, at the start
--- of each blank:
---
---     1. everything is cleared and pixel_fifo is held flushed (flush = 1)
---     2. wait RENDER_GUARD clocks, long enough for the engine to see the
---        blank and raise busy if it is going to generate this frame
---     3. wait for busy (synchronized into this domain) to be low
---     4. issue pixels 0..3: they read the finished heightmap
---
--- Generation ends ~0.8 ms into a 1.44 ms blank, so step 3 always ends in
--- time.
---
--- MAPPING (two register stages)
---
---   C1   U = (x * 52429) >> 10,  V = (y * 69906) >> 10      8.8 fixed point
---   C2   cell (hx, hy) = (U >> 8, V >> 8), weights (tx, ty) = low bytes.
---        The four neighbours sit in four different heightmap banks; give
---        each bank the address of the one it holds.  On the last column
---        or row the right / lower neighbour is off the map: its weight is
---        forced to 0, which is the same as clamping it to the edge.
+-- This module decides which terrain pixels should be calculated next
+-- It converts screen coordinates into heightmap addresses and keeps the rendering pipeline ahead of HDMI
+-- It also tracks when the engine is busy and flushes the pixel FIFO at frame boundaries
 --------------------------------------------------------------------------
 entity coordinate_mapper is
     port (
@@ -164,7 +125,7 @@ begin
     end process control;
 
 
-    -- C2: cell, weights, and one address per bank.
+    -- C2: cell, weights, and one address per bank
     banks : process (clock, reset) is
         variable hx, hy, x1, y1, xs, ys : unsigned(HM_BITS - 1 downto 0);
     begin
