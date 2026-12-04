@@ -157,8 +157,8 @@ begin
                   rd_addr_a => ra4, rd_data_a => da4, rd_addr_b => rb4, rd_data_b => db4,
                   value => o4, out_addr => open, out_valid => open);
 
+    -- The combiner is the last stage before data crosses into the video-side heightmap
     u_combiner : entity work.octave_combiner
--- The combiner is the last stage before data crosses into the video-side heightmap
 
         port map (
             clock    => clock,

@@ -86,7 +86,7 @@ architecture structural of terrain_gen_system is
     signal pixel      : std_logic_vector(23 downto 0);
 
 begin
--- The PLL and reset logic prepare the two clock domains used by the design
+    -- The PLL and reset logic prepare the two clock domains used by the design
 
 
     u_pll : TERRAIN_PLL
@@ -105,13 +105,13 @@ begin
         port map (clock => clk_engine, reset_in => reset_async,
                   reset_out => reset_engine);
 
+    -- Each clock domain gets its own synchronized copy of reset
     u_reset_video : entity work.reset_sync
-        -- Each clock domain gets its own synchronized copy of reset
         port map (clock => clk_video, reset_in => reset_async,
                   reset_out => reset_video);
 
+    -- The terrain core supplies pixels to the HDMI controller and seed digits to the board
     u_terrain : entity work.terrain_gen
--- The terrain core supplies pixels to the HDMI controller and seed digits to the board
 
         port map (
             clk_engine   => clk_engine,

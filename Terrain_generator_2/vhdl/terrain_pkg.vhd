@@ -95,7 +95,7 @@ end package terrain_pkg;
 
 
 package body terrain_pkg is
--- The function bodies below implement the shared terrain calculations
+    -- The function bodies below implement the shared terrain calculations
 
 
     function log2ceil (n : positive) return natural is

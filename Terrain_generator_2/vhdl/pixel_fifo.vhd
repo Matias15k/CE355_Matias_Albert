@@ -30,10 +30,10 @@ architecture rtl of pixel_fifo is
     signal count  : natural range 0 to DEPTH;
 begin
 
+    -- Pixels are written as soon as they are ready and read when HDMI asks for them
+    -- A write advances wr_ptr and a read advances rd_ptr
+    -- The count controls full and empty behavior and prevents either side from moving too far ahead
     process (clock, reset) is
--- Pixels are written as soon as they are ready and read when HDMI asks for them
--- A write advances wr_ptr and a read advances rd_ptr
--- The count controls full and empty behavior and prevents either side from moving too far ahead
 
         variable do_wr, do_rd : boolean;
     begin

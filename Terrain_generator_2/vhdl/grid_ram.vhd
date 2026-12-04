@@ -31,8 +31,8 @@ begin
     assert DEPTH <= 2 ** ADDR_WIDTH
         report "grid_ram: DEPTH does not fit in ADDR_WIDTH" severity failure;
 
+    -- The two copies share writes but provide independent reads
     copy_a : process (clock) is
--- The two copies share writes but provide independent reads
 
     begin
         if rising_edge(clock) then

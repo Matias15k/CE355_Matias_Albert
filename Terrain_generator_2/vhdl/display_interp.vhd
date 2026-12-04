@@ -44,9 +44,9 @@ architecture rtl of display_interp is
     end function bank_of;
 begin
 
+    -- The first stage delays the coordinates while the bank data arrives
+    -- The next stages blend the four neighboring heights
     process (clock, reset) is
--- The first stage delays the coordinates while the bank data arrives
--- The next stages blend the four neighboring heights
 
         variable h00, h10, h01, h11 : unsigned(7 downto 0);
     begin

@@ -60,8 +60,8 @@ architecture rtl of bilinear_interp is
 
 begin
 
+    -- The address logic picks the two grid rows needed for the current phase
     address : process (hx, hy, phase) is
--- The address logic picks the two grid rows needed for the current phase
 
         variable gx, gy : natural;
     begin

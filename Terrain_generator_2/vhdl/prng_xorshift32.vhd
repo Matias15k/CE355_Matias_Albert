@@ -24,9 +24,9 @@ begin
     nxt <= xorshift32(state);
     -- nxt is calculated continuously so the byte produced by the next step is already available
 
+    -- load mixes the user seed into a nonzero state
+    -- step commits the next xorshift value and lets the grid initializer consume its top byte
     process (clock, reset) is
--- load mixes the user seed into a nonzero state
--- step commits the next xorshift value and lets the grid initializer consume its top byte
 
     begin
         if ( reset = '1' ) then

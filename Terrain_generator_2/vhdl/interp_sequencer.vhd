@@ -34,11 +34,10 @@ architecture rtl of interp_sequencer is
     -- FLUSH keeps busy high until their final values have reached the heightmap write port
 begin
 
+    -- The counter packs the cell coordinates and the read phase into one sequence
     process (clock, reset) is
     -- During SWEEP, the counter visits every cell and cycles through its two read phases
     -- FLUSH is intentionally separate from IDLE so the last pipeline results are not lost
--- The counter packs the cell coordinates and the read phase into one sequence
-
     begin
         if ( reset = '1' ) then
             state       <= IDLE;

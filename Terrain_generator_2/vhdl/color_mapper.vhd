@@ -33,8 +33,8 @@ begin
         end if;
     end process rom;
 
+    -- The valid flag is delayed with the pixel so they stay together
     valid_reg : process (clock, reset) is
--- The valid flag is delayed with the pixel so they stay together
 
     begin
         if ( reset = '1' ) then

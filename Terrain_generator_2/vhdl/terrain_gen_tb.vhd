@@ -270,7 +270,7 @@ architecture behavioral of terrain_gen_tb is
     end function displayed_seed;
 
 begin
--- The testbench below models the board clocks and connects the terrain core
+    -- The testbench below models the board clocks and connects the terrain core
 
 
     clk_engine <= not clk_engine after ENGINE_PERIOD / 2 when running;

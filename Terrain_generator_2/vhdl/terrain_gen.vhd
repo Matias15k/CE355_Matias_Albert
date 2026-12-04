@@ -53,14 +53,14 @@ architecture structural of terrain_gen is
     signal color_valid  : std_logic;
 
 begin
--- This architecture connects the engine-side generator to the video-side renderer
+    -- This architecture connects the engine-side generator to the video-side renderer
 
 
     engine_busy <= busy;
     -- The busy signal is also exposed to the video mapper so it knows when a new heightmap is ready
 
+    -- The input controller is the only block that decides when a new seed is accepted
     u_input : entity work.input_controller
-        -- The input controller is the only block that decides when a new seed is accepted
         port map (
             clock       => clk_engine,
             reset       => reset_engine,
@@ -103,8 +103,8 @@ begin
         port map (clock => clk_engine, reset => reset_engine,
                   din => seed(23 downto 20), dout => hex5);
 
+    -- The heightmap is written by the 50 MHz engine and read by four video-side bank ports
     u_heightmap : entity work.heightmap_bram
-        -- The heightmap is written by the 50 MHz engine and read by four video-side bank ports
 
         port map (
             wr_clock => clk_engine,

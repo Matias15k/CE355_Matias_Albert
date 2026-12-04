@@ -49,8 +49,8 @@ begin
 
     flush <= frame_sync and not issue_en;
 
+    -- This process keeps a small number of pixels in flight so the renderer stays ahead
     control : process (clock, reset) is
--- This process keeps a small number of pixels in flight so the renderer stays ahead
 
         variable fs_rise : boolean;
         variable issue   : boolean;
@@ -121,10 +121,10 @@ begin
     end process control;
 
 
-    banks : process (clock, reset) is
     -- The fixed-point values are split into a cell coordinate and a fractional distance
     -- The fractional part becomes the weight used later by display_interp
--- Each heightmap corner is sent to the bank that stores it
+    -- Each heightmap corner is sent to the bank that stores it
+    banks : process (clock, reset) is
 
         variable hx, hy, x1, y1, xs, ys : unsigned(HM_BITS - 1 downto 0);
     begin
